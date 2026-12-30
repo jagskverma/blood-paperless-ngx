@@ -1,0 +1,36 @@
+Trial 1
+Leafmark|84|12013|84|165527662|39901136|0
+ok
+Paperless|84|12013|84|165527662|40031460|0
+ok
+Matching hash sets
+229440	.lab/finance.sqlite
+164868	.lab/up/media
+131308	.lab/up/data
+81284	.lab/up/data/db.sqlite3
+43320	.lab/up/data/index
+584	.lab/up/data/log
+Trial 2
+Leafmark|84|12013|84|165527662|39901136|0
+ok
+Paperless|84|12013|84|165527662|40031460|0
+ok
+Matching hash sets
+229440	.lab/finance.sqlite
+164868	.lab/up/media
+131352	.lab/up/data
+80320	.lab/up/data/db.sqlite3
+43304	.lab/up/data/index
+584	.lab/up/data/log
+Trial 3
+Leafmark|84|12013|84|165527662|39901136|0
+ok
+Paperless|84|12013|84|165527662|40031460|0
+ok
+Matching hash sets
+229440	.lab/finance.sqlite
+164868	.lab/up/media
+125180	.lab/up/data
+81276	.lab/up/data/db.sqlite3
+43320	.lab/up/data/index
+584	.lab/up/data/log

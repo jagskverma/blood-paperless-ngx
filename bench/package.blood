@@ -1,0 +1,1 @@
+Package { name: "trial", entry: "trial.main", ffi: Ffi { symbols: ["system","clock_gettime_nsec_np","usleep","getpid","flock","open","close"] } }

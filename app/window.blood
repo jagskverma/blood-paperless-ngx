@@ -1,0 +1,214 @@
+namespace leaf
+
+struct Desk {
+    id:u64=0, number:i32=1, total:i32=0, offset:u64=0, query:str="", importing:bool=false, ids:Vec<str> = [], pages:Vec<str> = []
+}
+fn field(key:i32)->str needs {Mac} {
+    Mac.get(key)
+    readback().trim()
+}
+fn layout() needs {Mac} {
+    let ink:i32=0x173d38
+    let green:i32=0x126b5e
+    let gray:i32=0x526761
+    let pale:i32=0xe3ece9
+    Mac.window(1140,700,"Leafmark  —  Document archive")
+    Mac.control(0,0,0,0,1140,700,0xffffff,"")
+    Mac.control(0,0,0,0,1140,66,ink,"")
+    Mac.control(-24,0,22,16,148,36,0xf3eac6,"Leafmark")
+    Mac.control(4,10,286,19,412,30,0,"Find words, an amount or ask a question")
+    Mac.control(2,11,706,16,83,34,green,"Search")
+    Mac.control(2,12,795,16,75,34,0x42685e,"Clear")
+    Mac.control(2,13,955,16,163,34,green,"Import PDF or folder…")
+    Mac.control(-17,1,18,83,248,24,ink,"Library")
+    Mac.control(4,14,16,117,249,26,0,"Title, sender or path")
+    Mac.control(4,15,16,151,249,26,0,"Filter by tag")
+    Mac.control(5,16,4,189,274,417,0,"")
+    Mac.control(1,17,11,612,68,30,0,"Back")
+    Mac.control(12,18,95,619,110,20,gray,"")
+    Mac.control(1,19,206,612,64,30,0,"Next")
+    Mac.control(0,0,280,66,576,589,pale,"")
+    Mac.control(6,20,280,66,576,542,pale,"")
+    Mac.control(1,21,305,613,88,30,0,"Previous")
+    Mac.control(-13,22,425,620,300,22,ink,"")
+    Mac.control(1,23,748,613,83,30,0,"Next")
+    Mac.control(-17,24,878,83,242,25,ink,"Document")
+    Mac.control(-12,0,878,126,220,20,gray,"Title")
+    Mac.control(3,25,875,148,243,28,0,"Document title")
+    Mac.control(-12,0,878,190,220,20,gray,"Correspondent")
+    Mac.control(3,26,875,212,243,28,0,"Name or organization")
+    Mac.control(-12,0,878,254,220,20,gray,"Tags")
+    Mac.control(3,27,875,276,243,28,0,"Separate with commas")
+    Mac.control(2,28,873,315,248,34,green,"Save changes")
+    Mac.control(-12,0,878,370,220,20,gray,"Original source")
+    Mac.control(12,29,878,397,235,107,ink,"")
+    Mac.control(1,30,873,513,248,32,0,"Export original…")
+    Mac.control(1,31,873,553,248,32,0,"Reindex document")
+    Mac.control(7,32,878,610,245,27,0,"Read scans with OCR")
+    Mac.control(0,0,0,655,1140,45,0xf0f5f3,"")
+    Mac.control(13,33,20,669,847,23,gray,"")
+    Mac.control(1,34,905,661,216,32,0,"Import report")
+}
+fn enabled(key:i32,b:bool) needs {Mac} { Mac.enable(key,if b {1}else{0}) }
+fn preview(d:Desk) needs {Mac} {
+    if d.id==0 { Mac.set(22,"Select a document to preview");return }
+    Mac.query("SELECT mode,boxes FROM page WHERE id=${d.id} AND num=${d.number}")
+    if Mac.step()==0 { Mac.finish(); return }
+    let mode=col(0)
+    let boxes=col(1)
+    Mac.finish()
+    if !loadOriginal(d.id) { Mac.set(22,"Missing original");return }
+    let highlight=if question(d.query){std.text.join(terms(d.query),"\t")}else{d.query.replace("\"","").replace("*","").replace("~","")}
+    let hits=Mac.preview(d.number,highlight,boxes)
+    if hits<0 && recover()>0 {hits=Mac.preview(d.number,highlight,boxes)}
+    if hits<0 {Mac.set(22,"Cannot display this page");return}
+    let note=if d.query.is_empty() {""} else {"  ·  $hits highlighted"}
+    Mac.set(22,"Page ${d.number} of ${d.total}  ·  $mode$note")
+    enabled(21,d.number>1)
+    enabled(23,d.number<d.total)
+}
+fn selectRow(mut d:Desk) needs {Mac} {
+    let i=Mac.selected()
+    if i<0 { return }
+    let row=i.to_u64()
+    if row>=d.ids.len() {return}
+    Mac.query("SELECT d.id,p.num,d.title,d.path,d.party,d.tags,d.count FROM doc d JOIN page p USING(id) WHERE d.id=${d.ids[row]} AND p.num=${d.pages[row]}")
+    if Mac.step()==0 { Mac.finish();return }
+    d.id=std.num.parse_u64(col(0)) ?? 0
+    d.number=(std.num.parse_u64(col(1)) ?? 1).to_i32()
+    d.total=(std.num.parse_u64(col(6)) ?? 0).to_i32()
+    Mac.set(24,"Document #${d.id}")
+    Mac.set(25,col(2))
+    Mac.set(26,col(4))
+    Mac.set(27,col(5))
+    Mac.set(29,col(3))
+    Mac.finish()
+    preview(d)
+}
+fn refresh(mut d:Desk,focus:u64) needs {Mac} {
+    Mac.clear()
+    d.ids.clear()
+    d.pages.clear()
+    d.query=field(10)
+    d.id=0
+    let count=scalar("SELECT count(*) FROM doc")
+    Mac.set(1,"Library   ·   $count")
+    let more=false
+    let n:u64=0
+    let selected:i32=0
+    Mac.query(selection(d.query,field(14),field(15),d.offset))
+    loop {
+        if Mac.step()==0 {break}
+        if n==100 { more=true; break }
+        let id=col(0)
+        if id=="$focus" {selected=n.to_i32()}
+        d.ids.push(id.clone())
+        d.pages.push(col(1))
+        let detail=if col(5).is_empty() { col(7) } else { col(5) }
+        Mac.add(col(2),"#$id   ·   Page ${col(1)}   ·   $detail",col(3))
+        n+=1
+    }
+    Mac.finish()
+    Mac.select(selected)
+    for key in [25i32,26,27,28,30,31] { enabled(key,n>0) }
+    enabled(17,d.offset>0)
+    enabled(19,more)
+    if n>0 {
+        Mac.set(18,"${d.offset+1} – ${d.offset+n}")
+        selectRow(mut d)
+        Mac.set(33,"Best page per document first. Use ~ for a substring or * after a prefix.")
+    } else {
+        for key in [25i32,26,27,29] { Mac.set(key,"") }
+        enabled(21,false)
+        enabled(23,false)
+        Mac.set(24,"Document")
+        Mac.set(18,"No results")
+        Mac.set(22,"No preview")
+        Mac.set(33,if count=="0" {"Drop a PDF or folder here, or choose Import files."}else{"No matching pages. Clear the filters to see all documents."})
+    }
+}
+fn issueCounts()->str needs {Mac} {
+    let warnings=scalar("SELECT count(*) FROM warning WHERE reason NOT LIKE 'Recovered%'")
+    let repaired=scalar("SELECT count(*) FROM warning WHERE reason LIKE 'Recovered%'")
+    let empty=scalar("SELECT count(*) FROM page WHERE mode='No text'")
+    let copies=scalar("SELECT count(*) FROM origin")
+    let duplicates=scalar("SELECT (SELECT count(*) FROM origin)-(SELECT count(*) FROM doc)")
+    "$copies source paths · $duplicates duplicate paths\nRecovered $repaired · Skipped $warnings · Pages without text $empty"
+}
+fn report() needs {Mac} {
+    let rows=scalar("SELECT group_concat(reason||'  ·  '||path,char(10)) FROM (SELECT reason,path FROM warning UNION ALL SELECT 'No text, page '||num,path FROM page JOIN doc USING(id) WHERE mode='No text' LIMIT 8)")
+    Mac.notice("Import report","${issueCounts()}\n\nFirst 8 issues\n$rows")
+}
+fn dispatch(mut d:Desk,db:str,key:i32) needs {Mac} {
+    if key==0 {
+        if d.importing {
+            let status=Mac.status()
+            if status>=0 {
+                d.importing=false
+                enabled(13,true)
+                d.offset=0
+                refresh(mut d,0)
+                let issues=scalar("SELECT (SELECT count(*) FROM warning)+(SELECT count(*) FROM page WHERE mode='No text')")
+                Mac.set(33,if status==0 {"Import complete   ·   $issues archive issues   ·   See import report"}else{"Import stopped. Retry the same folder to resume."})
+            }
+        }
+        return
+    }
+    if key==12 {for k in [10i32,14,15] {Mac.set(k,"")} }
+    if key==10 || key==11 || key==12 || key==14 || key==15 {
+        d.offset=0
+        refresh(mut d,0)
+    } else if (key==13 || key==98) && !d.importing {
+        Mac.pick(if key==13 {0}else{2},"")
+        let path=readback()
+        if path.is_empty(){return}
+        d.importing=Mac.start(db,path,if field(32)=="1" {1}else{0})==1
+        enabled(13,!d.importing)
+        Mac.set(33,if d.importing {"Importing…   You can search existing documents."}else{"Could not start import."})
+    } else if key==16 {selectRow(mut d)}
+    else if key==17 || key==19 {
+        if key==17 {d.offset-=100} else {d.offset+=100}
+        refresh(mut d,0)
+    } else if key==34 { report() }
+    else if d.id>0 {
+        if key==21 || key==23 {
+            if key==21 && d.number>1 {d.number-=1}
+            if key==23 && d.number<d.total {d.number+=1}
+            preview(d)
+        } else if key==28 {
+            if field(25).is_empty() { Mac.set(33,"Enter a title.");return }
+            edit(d.id,field(25),field(26),field(27))
+            let id=d.id
+            refresh(mut d,id)
+            Mac.set(33,"Saved changes to #$id")
+        } else if key==30 {
+            Mac.pick(1,basename(field(29)))
+            let dest=readback()
+            if !dest.is_empty() {
+                if loadOriginal(d.id) && Mac.write(dest)==1 {Mac.set(33,"Exported original to $dest")}
+                else {Mac.set(33,"Export failed. Select a new, writable file name.")}
+            }
+        } else if key==31 {
+            let result=reindex(d.id,field(32)=="1")
+            let id=d.id
+            refresh(mut d,id)
+            Mac.set(33,result)
+        }
+    }
+}
+fn runUI(db:str) needs {Mac,std.sys.Stdio} fails {std.sys.IoError} {
+    layout()
+    let d=Desk{}
+    refresh(mut d,0)
+    let pending=scalar("SELECT root FROM pending LIMIT 1")
+    if !pending.is_empty() {Mac.set(33,"Import incomplete. Reimport this path to resume · $pending")}
+    Mac.show()
+    std.sys.Stdio.write_out("Ready\n")?
+    loop {
+        let key=Mac.event()
+        if key == -1 {break}
+        Mac.pool(1)
+        dispatch(mut d,db,key)
+        Mac.pool(0)
+    }
+}

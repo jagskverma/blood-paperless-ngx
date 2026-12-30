@@ -1,0 +1,10 @@
+230|297|230
+OCR|30|20016
+Text|267|258443
+0
+0
+230|11549837|230
+135168
+ok
+12352	/workspace/paperless-ngx/next/.lab/s4.sqlite
+Complete, unique input digests

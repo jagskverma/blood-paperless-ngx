@@ -1,0 +1,10 @@
+success|230
+230|297|230|280044|30
+ok
+26284	.lab/s4-stack/media
+4876	.lab/s4-stack/data
+2876	.lab/s4-stack/data/db.sqlite3
+584	.lab/s4-stack/data/index
+1416	.lab/s4-stack/data/log
+Complete, unique input digests
+All originals verified

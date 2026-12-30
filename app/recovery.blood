@@ -1,0 +1,72 @@
+namespace leaf
+
+// Recover a truncated classic xref table only. Require all generation-zero objects,
+// a single catalog, a declared table size and no encryption or incremental updates.
+fn atBytes(bytes:Vec<u8>,at:u64,pattern:str)->bool {
+    if at+pattern.len()>bytes.len(){return false}
+    let i=at
+    for c in pattern.chars(){
+        if bytes[i].to_u64()!=c.to_u64(){return false}
+        i+=1
+    }
+    true
+}
+fn decimal(bytes:Vec<u8>,start:u64)->u64 {
+    let n:u64=0
+    for i in start..bytes.len(){
+        let b=bytes[i]
+        if b<48 || b>57 {break}
+        n=n*10+b.to_u64()-48
+        if n>500000 {return 0}
+    }
+    n
+}
+fn recover()->i32 needs {Mac} {
+    let b=Vec.filled<u8>(Mac.size(),0)
+    Mac.bytes(mut b.items.slice_mut(0,b.len()))
+    if !atBytes(b,0,"%PDF-1.") {return 0}
+    let table:u64=0
+    let root:u64=0
+    let objects=Map.new<u64,u64>()
+    let last:u64=0
+    let closed:u64=0
+    for i in 1u64..b.len(){
+        if b[i]==47 {
+            if atBytes(b,i,"/Encrypt"){return 0}
+            if atBytes(b,i,"/Type /Catalog") || atBytes(b,i,"/Type/Catalog"){
+                if root>0 || last==0 {return 0}
+                root=last
+            }
+        }
+        if b[i-1]!=10 {continue}
+        if atBytes(b,i,"xref\n0 "){
+            if table>0 {return 0}
+            table=i
+        } else if atBytes(b,i,"endobj"){closed+=1}
+        else if atBytes(b,i,"trailer") || atBytes(b,i,"%%EOF"){return 0}
+        else if b[i]>48 && b[i]<=57 && table==0 {
+            let obj=decimal(b,i)
+            if obj>0 && atBytes(b,i+"$obj".len()," 0 obj"){
+                if objects.contains(obj){return 0}
+                objects.insert(obj,i)
+                last=obj
+            }
+        }
+    }
+    if root==0 || table==0 || closed!=objects.len() {return 0}
+    let count=decimal(b,table+7)
+    if count!=objects.len()+1 {return 0}
+    let tail="xref\n0 $count\n0000000000 65535 f\r\n"
+    for i in 1u64..count {
+        let pos=objects.get(i) ?? 0
+        if pos==0 {return 0}
+        let s="$pos"
+        loop {
+            if s.len()>=10 {break}
+            s="0$s"
+        }
+        tail.push("$s 00000 n\r\n")
+    }
+    tail.push("trailer\n<< /Size $count /Root $root 0 R >>\nstartxref\n$table\n%%EOF\n")
+    Mac.recover(table,tail)
+}

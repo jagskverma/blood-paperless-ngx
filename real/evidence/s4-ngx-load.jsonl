@@ -1,0 +1,6 @@
+{"term": "rechnung", "rep": 1, "n": 50, "median_ms": 7.7, "p95_ms": 10.0, "p99_ms": 10.4, "max_ms": 10.4, "errors": 0, "error_rate": 0.0, "rps": 124.18, "codes": {"200": 50}}
+{"term": "zwetschgenr\u00f6ster", "rep": 1, "n": 50, "median_ms": 7.2, "p95_ms": 9.2, "p99_ms": 40.6, "max_ms": 40.6, "errors": 0, "error_rate": 0.0, "rps": 123.46, "codes": {"200": 50}}
+{"term": "rechnung", "rep": 2, "n": 50, "median_ms": 7.8, "p95_ms": 10.1, "p99_ms": 35.9, "max_ms": 35.9, "errors": 0, "error_rate": 0.0, "rps": 115.83, "codes": {"200": 50}}
+{"term": "zwetschgenr\u00f6ster", "rep": 2, "n": 50, "median_ms": 7.2, "p95_ms": 9.4, "p99_ms": 9.9, "max_ms": 9.9, "errors": 0, "error_rate": 0.0, "rps": 133.35, "codes": {"200": 50}}
+{"term": "rechnung", "rep": 3, "n": 50, "median_ms": 7.8, "p95_ms": 10.6, "p99_ms": 41.0, "max_ms": 41.0, "errors": 0, "error_rate": 0.0, "rps": 113.45, "codes": {"200": 50}}
+{"term": "zwetschgenr\u00f6ster", "rep": 3, "n": 50, "median_ms": 7.2, "p95_ms": 9.5, "p99_ms": 36.3, "max_ms": 36.3, "errors": 0, "error_rate": 0.0, "rps": 124.48, "codes": {"200": 50}}

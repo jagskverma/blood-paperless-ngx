@@ -1,0 +1,11 @@
+--- archive.blood
++++ archive.blood
+@@ -45,7 +45,7 @@
+     let empty:u64 = 0
+     for i in 0..count {
+         Mac.page(i)
+-        let body = readback()
++        let body = readback().replace("\u{0}", " ")
+         let mode = "Text"
+         let boxes = "[]"
+         if body.trim().is_empty() && ocr {

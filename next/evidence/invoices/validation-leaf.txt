@@ -1,0 +1,23 @@
+documents|10300|distinct hashes|10300
+originals|10300|bytes|16108591
+pages|Text|20600
+skips|0
+pending|0
+integrity|ok
+allocated|33386496
+original|21147648
+page|4030464
+doc|2359296
+idx_data|1814528
+sqlite_autoindex_origin_1|1437696
+origin|1257472
+sqlite_autoindex_doc_1|839680
+sqlite_autoindex_page_1|274432
+idx_docsize|196608
+warning|4096
+sqlite_schema|4096
+sqlite_autoindex_warning_1|4096
+sqlite_autoindex_pending_1|4096
+pending|4096
+idx_idx|4096
+idx_config|4096

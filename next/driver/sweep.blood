@@ -1,0 +1,67 @@
+namespace archivebench
+
+// Exhaustive positives and three distinct classes of nonliteral alternatives.
+// Change only one digit or delimiter, leaving the same major amount on the page.
+fn invoiceCases() needs {std.sys.Fs,std.sys.Stdio} fails {std.sys.IoError,std.Malformed} {
+    let seen=Set.new<str>()
+    let i:u64=0
+    for line in std.sys.Fs.read_text("evidence/invoices/truth.csv")?.lines(){
+        if !line.starts_with("set/"){continue}
+        let c=line.split(",")
+        let q=c[1].clone()
+        assert seen.insert(q.clone())
+        log("positive\t$q\t${c[3]}\t${c[2]}")?
+        if i%10==0 {
+            let part=q.split(".")
+            let cents=n(part[1])
+            let other=if cents==99 {98}else{cents+1}
+            log("cent\t${part[0]}.$other\t-\t-")?
+            log("short\t${part[0]}.${cents/10}\t-\t-")?
+            log("comma\t${part[0]},$cents\t-\t-")?
+        }
+        i+=1
+    }
+    assert i==10000
+}
+fn sweep() needs {std.sys.Fs,std.sys.Stdio} fails {std.sys.IoError,std.Malformed} {
+    let cases=std.sys.Fs.read_text("evidence/invoices/cases.tsv")?.lines()
+    log("engine,case,n,errors,nonempty,correct,correct_page,p50_ns,p95_ns")?
+    for engine in ["leaf","ngx"] {
+        let idMap=Map.new<str,str>()
+        for row in std.sys.Fs.read_text("evidence/invoices/map-$engine.tsv")?.lines(){
+            if row.is_empty(){continue}
+            let c=row.split("\t")
+            idMap.insert(c[0].clone(),c[1].clone())
+        }
+        assert idMap.len()==10000
+        let lines=std.sys.Fs.read_text("evidence/invoices/sweep-$engine.tsv")?.lines()
+        for group in ["positive","cent","short","comma"] {
+            let seen=Set.new<str>()
+            let values=Vec.new<u64>()
+            let errors:u64=0
+            let hits:u64=0
+            let correct:u64=0
+            let pages:u64=0
+            for row in lines {
+                if row.is_empty(){continue}
+                let c=row.split("\t")
+                let expected=cases[n(c[0])].split("\t")
+                if expected[0]!=group{continue}
+                assert seen.insert(c[0].clone())
+                if c[2]!="200" {errors+=1;continue}
+                values.push(n(c[1]))
+                if c[3]!="-" {
+                    hits+=1
+                    let ref=idMap.get(c[3]) ?? ""
+                    if group=="positive" && ref==expected[2] {
+                        correct+=1
+                        if c[4]==expected[3] {pages+=1}
+                    }
+                }else if group!="positive" {correct+=1}
+            }
+            assert seen.len()==(if group=="positive" {10000}else{1000})
+            values.sort()
+            log("$engine,$group,${seen.len()},$errors,$hits,$correct,$pages,${percentile(values,50)},${percentile(values,95)}")?
+        }
+    }
+}

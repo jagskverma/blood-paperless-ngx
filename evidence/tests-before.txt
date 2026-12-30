@@ -1,0 +1,8 @@
+ok: built leaf.main -> ../Leafmark
+query-v2 test scope=workspace release=true
+leaf.AppKit import, amount, highlight, tags, filters and export (depth 0, Direct) release
+  pass cases=1
+Added 5 · Duplicates 0 · Skipped 0
+5 documents
+
+ok listed=0 picked=3 executed=3 passed=3 failed=0 skipped=0 refused=0

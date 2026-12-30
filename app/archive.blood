@@ -1,0 +1,201 @@
+namespace leaf
+
+fn quote(s:str)->str {
+    "'${s.replace("'","''")}'"
+}
+fn col(i:i32)->str needs {Mac} {
+    Mac.column(i)
+    readback()
+}
+fn scalar(sql:str)->str needs {Mac} {
+    Mac.query(sql)
+    defer Mac.finish()
+    if Mac.step()==1 { col(0) } else { "" }
+}
+fn openArchive(path:str) needs {Mac} {
+    Mac.open(path)
+    Mac.exec(r#"PRAGMA journal_mode=WAL;
+        PRAGMA synchronous=FULL;
+        PRAGMA foreign_keys=ON;
+        CREATE TABLE IF NOT EXISTS doc(
+            id INTEGER PRIMARY KEY, hash TEXT UNIQUE NOT NULL,
+            path TEXT NOT NULL, title TEXT NOT NULL, party TEXT DEFAULT '', tags TEXT DEFAULT '',
+            count INTEGER NOT NULL, added TEXT DEFAULT CURRENT_TIMESTAMP);
+        CREATE TABLE IF NOT EXISTS original(id INTEGER PRIMARY KEY REFERENCES doc, bytes BLOB NOT NULL);
+        CREATE TABLE IF NOT EXISTS origin(id INTEGER REFERENCES doc,path TEXT,PRIMARY KEY(id,path));
+        CREATE TABLE IF NOT EXISTS page(
+            rowid INTEGER PRIMARY KEY, id INTEGER REFERENCES doc, num INTEGER, body TEXT,
+            mode TEXT, boxes TEXT, UNIQUE(id,num));
+        PRAGMA cache_size=-32768;
+        PRAGMA temp_store=MEMORY;
+        PRAGMA wal_autocheckpoint=8192;
+    "#)
+    if scalar("PRAGMA user_version")=="0" {
+        Mac.exec(r#"BEGIN IMMEDIATE;
+        DROP TRIGGER IF EXISTS ai;
+        DROP TRIGGER IF EXISTS ad;
+        DROP TABLE IF EXISTS idx;
+        CREATE VIRTUAL TABLE idx USING fts5(body,content='page',tokenize='unicode61 remove_diacritics 2');
+        INSERT INTO idx(idx) VALUES('rebuild');
+        CREATE TRIGGER IF NOT EXISTS ai AFTER INSERT ON page BEGIN
+            INSERT INTO idx(rowid,body) VALUES(new.rowid,new.body); END;
+        CREATE TRIGGER IF NOT EXISTS ad AFTER DELETE ON page BEGIN
+            INSERT INTO idx(idx,rowid,body) VALUES('delete',old.rowid,old.body); END;
+        PRAGMA user_version=2;
+        COMMIT;"#)
+    }
+    Mac.exec(r#"CREATE TABLE IF NOT EXISTS pending(root TEXT PRIMARY KEY);
+        CREATE TABLE IF NOT EXISTS warning(path TEXT PRIMARY KEY,reason TEXT);
+    "#)
+}
+fn loadOriginal(id:u64)->bool needs {Mac} {
+    Mac.query("SELECT bytes FROM original WHERE id=$id")
+    if Mac.step()==0 { Mac.finish(); return false }
+    Mac.blob()
+    true
+}
+fn indexPages(id:u64,count:i32,ocr:bool)->u64 needs {Mac} {
+    let empty:u64 = 0
+    Mac.query("INSERT INTO page(id,num,body,mode,boxes) VALUES($id,?1,?2,?3,?4)")
+    defer Mac.finish()
+    for i in 0..count {
+        Mac.page(i)
+        let mode="Text"
+        if Mac.blank()==1 {
+            if ocr {Mac.ocr(i)}
+            if Mac.blank()==1 {mode="No text";empty+=1}
+            else {mode="OCR"}
+        }
+        Mac.insertPage(i+1,mode,if mode=="OCR" {1}else{0})
+    }
+    empty
+}
+fn reindex(id:u64,ocr:bool)->str needs {Mac} {
+    if !loadOriginal(id) { return "Missing original" }
+    defer Mac.releaseDoc()
+    let count = Mac.pdf()
+    if count==0 { count=recover() }
+    if count <= 0 { return "Cannot read original" }
+    Mac.exec("BEGIN IMMEDIATE;DELETE FROM page WHERE id=$id")
+    let empty = indexPages(id,count,ocr)
+    Mac.exec("UPDATE doc SET count=$count WHERE id=$id;COMMIT")
+    "Indexed $count pages · $empty without text"
+}
+fn edit(id:u64,title:str,party:str,tags:str) needs {Mac} {
+    let tagsClean=Vec.new<str>()
+    for tag in tags.split(",") {
+        let t=tag.trim()
+        if !t.is_empty() && !tagsClean.contains(t) {tagsClean.push(t.clone())}
+    }
+    let normalized=std.text.join(tagsClean,", ")
+    Mac.exec("UPDATE doc SET title=${quote(title.trim())},party=${quote(party.trim())},tags=${quote(normalized)} WHERE id=$id")
+}
+fn basename(path:str)->str {
+    let parts=path.split("/")
+    parts[parts.len()-1].clone()
+}
+fn warn(path:str,reason:str)->str needs {Mac} {
+    Mac.exec("INSERT OR REPLACE INTO warning VALUES(${quote(path)},${quote(reason)})")
+    reason.clone()
+}
+struct Ticket {
+    path:str, slot:i32, hash:str="", result:str="", size:u64=0
+}
+fn enqueue(path:str,slot:i32)->Ticket needs {Mac} {
+    let t=Ticket{path:path.clone(),slot:slot}
+    if !path.lower().ends_with(".pdf") {t.result=warn(path,"Unsupported type");return t}
+    Mac.hash(path)
+    t.hash=readback()
+    if t.hash.is_empty() {t.result=warn(path,"Empty, unreadable or over 128 MiB");return t}
+    let key=quote(path)
+    let existing=scalar("SELECT id FROM doc WHERE hash='${t.hash}'")
+    if !existing.is_empty() {
+        Mac.exec("INSERT OR IGNORE INTO origin VALUES($existing,$key);DELETE FROM warning WHERE path=$key AND reason NOT LIKE 'Recovered%'")
+        t.result="Duplicate"
+    } else {
+        t.size=Mac.size()
+        Mac.submit(slot)
+    }
+    t
+}
+fn storeDocument(t:Ticket,ocr:bool)->str needs {Mac} {
+    if !t.result.is_empty(){return t.result.clone()}
+    let count=Mac.take(t.slot)
+    defer Mac.releaseDoc()
+    let path=t.path
+    if count== -2 {return warn(path,"Over 50,000 pages")}
+    if count<0 {return warn(path,"Locked PDF")}
+    let recovered=count==0
+    if recovered {count=recover()}
+    if count==0 {return warn(path,"Invalid PDF")}
+    let key=quote(path)
+    Mac.exec("SAVEPOINT document")
+    Mac.exec("INSERT OR IGNORE INTO doc(hash,path,title,count) VALUES('${t.hash}',$key,${quote(basename(path))},$count)")
+    let inserted=scalar("SELECT changes()")=="1"
+    let id=std.num.parse_u64(scalar("SELECT id FROM doc WHERE hash='${t.hash}'")) ?? 0
+    assert id>0
+    Mac.exec("INSERT OR IGNORE INTO origin VALUES($id,$key);DELETE FROM warning WHERE path=$key")
+    if !inserted { Mac.exec("RELEASE document"); return "Duplicate" }
+    Mac.exec("INSERT INTO original VALUES($id,source())")
+    let empty=indexPages(id,count,ocr)
+    if recovered {let _=warn(path,"Recovered page index · original preserved")}
+    Mac.exec("RELEASE document")
+    if recovered {"Added · recovered $count pages"}else if empty==0 {"Added"} else { "Added · $empty pages without text" }
+}
+priv fn ingestFile(path:str,ocr:bool)->str needs {Mac} {
+    storeDocument(enqueue(path,0),ocr)
+}
+fn ingest(root:str,ocr:bool) needs {Mac,std.sys.Stdio} fails {std.sys.IoError} {
+    Mac.exec("INSERT OR IGNORE INTO pending VALUES(${quote(root)})")
+    Mac.list(root)
+    let added:u64=0
+    let duplicates:u64=0
+    let skipped:u64=0
+    let batch:u64=0
+    let started=std.perf.now_ns()
+    // Parse independently, commit in enumeration order. Keep one writer and bound read-ahead.
+    let queue=Vec.new<Ticket>()
+    let end=false
+    let head:u64=0
+    let pending:u64=0
+    let limit:u64=6
+    loop {
+        loop {
+            let next=queue.len()
+            if end || next>=head+limit || pending>=48000000 {break}
+            Mac.pool(1)
+            Mac.next()
+            let path=readback()
+            if path.is_empty(){end=true;Mac.pool(0);break}
+            let ticket=enqueue(path,(next%limit).to_i32())
+            pending+=ticket.size
+            queue.push(ticket)
+            Mac.pool(0)
+        }
+        if head==queue.len(){break}
+        if !ocr && batch==0 {
+            Mac.exec("BEGIN IMMEDIATE")
+            started=std.perf.now_ns()
+        }
+        Mac.pool(1)
+        let result=storeDocument(queue[head],ocr)
+        Mac.pool(0)
+        if !ocr {
+            batch+=1
+            if batch==32 || std.perf.now_ns()-started>200000000 {
+                Mac.exec("COMMIT")
+                batch=0
+            }
+        }
+        if result.starts_with("Added") { added+=1 }
+        else if result=="Duplicate" { duplicates+=1 }
+        else { skipped+=1 }
+        if result!="Added" { std.sys.Stdio.write_out("$result\t${queue[head].path}\n")? }
+        pending-=queue[head].size
+        head+=1
+        if head>=limit*20 {queue=queue.slice(head,queue.len());head=0}
+    }
+    if batch>0 {Mac.exec("COMMIT")}
+    Mac.exec("DELETE FROM pending WHERE root=${quote(root)}")
+    std.sys.Stdio.write_out("Added $added · Duplicates $duplicates · Skipped $skipped\n")?
+}

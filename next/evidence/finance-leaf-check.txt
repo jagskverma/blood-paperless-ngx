@@ -1,0 +1,10 @@
+363|53803|363
+No text|213|0
+Text|53590|177509750
+2
+0
+363|702345582|363
+63819776
+ok
+966720	/workspace/paperless-ngx/next/.lab/finance.sqlite
+Complete, unique input digests

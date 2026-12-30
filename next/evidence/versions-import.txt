@@ -1,0 +1,34 @@
+Wed Dec 30 01:31:34 IST 2026
+ProductName:		macOS
+ProductVersion:		27.2.1
+BuildVersion:		26B131
+hw.model: Mac17,2
+hw.memsize: 25769803776
+hw.ncpu: 10
+machdep.cpu.brand_string: Apple M5
+blood 0.0.25 (store vintage #e480e909)
+Python 3.13.12
+SQLite 3.50.4
+[('granian', '2.8.9'), ('celery', '5.7.0'), ('Pillow', '13.0.0'), ('ocrmypdf', '17.12.1'), ('django', '5.2.20'), ('tantivy', '0.27.0')]
+pdfinfo version 26.12.0
+Redis server v=8.12.2 sha=00000000:1 malloc=libc bits=64 build=129a83ea2ae7b9a0
+tesseract 5.5.2
+ leptonica-1.87.0
+List of available languages in "/opt/homebrew/share/tessdata/" (3):
+eng
+osd
+snum
+Python 3.15.0
+3.54.0 2026-04-09 12:25:13 8fa8248e303219400c646a885e36dfc52eae33d83f4412e3f369b2be5373aapl (64-bit)
+805fd23cda738cb59825d38e8743e84fff25e730da99272b6809afbe27c7f2b0  ../Leafmark
+7c791df7f5c8d947b8e55b43edc5d08177cc90be2c82dbb6347d83bf6a4bafac  ../app/archive.blood
+a5d10ed9fa00f1908c283b0a07e5fa754c5cf87846fe48d65317f4bea5d94f84  ../app/main.blood
+42cb57da0a13b64028a334f4a655ad602615f440f4c3df4bb2426c5885dcdcfd  ../app/package.blood
+489666a42095e35df9da50b97808e04e0fdfef4485c873b308b48dcf6ed19d1e  ../app/recovery.blood
+9cf5a9834ea256e0e24508bff27aaecc9b7643a783a09c4c942c67dc5984437f  ../app/search.blood
+e3aeb9e332f05bb9324c207c4a344cedb189a2763def74d26237dc71196c7dd0  ../app/tests.blood
+bdfb54e3bc0bb964407074489e23d92ceb0ff102dd5ea836187a0b44a623ee23  ../app/window.blood
+4ff26542544e808e7cae9c96749649093b19d23a4d1fa33121f0034697de6491  ../app/platform.m
+cbca80e1a4a852ac0845ddac07dfc20ec10b148b6dc54a1177b1f3351a3f104f  ../app/pages.h
+5feb7c77dc48efe63c427d7ce7d3674b66d79f746c3522c385caa2041eb080a3  ../app/window.h
+7da195a74c55bef988d0d48f9508bd5d849425c1770dba5d7bfc6ce9ed848954  .lab/tools/fonts/DejaVuSans.ttf

@@ -1,0 +1,23 @@
+namespace archivebench
+
+fn resources() needs {std.sys.Fs,std.sys.Stdio} fails {std.sys.IoError,std.Malformed} {
+    log("case,engine,first_search_ns,n_samples,p50_kib,p95_kib,peak_kib")?
+    for group in ["finance","annotated-1","annotated-2","annotated-3","s4"] {
+        for engine in ["leaf","ngx"] {
+            let t:u64=0
+            for line in std.sys.Fs.read_text("evidence/$group-$engine.log")?.lines() {
+                if line.starts_with("first_search_ns ") { t=n(line.split(" ")[1]) }
+            }
+            assert t>0
+            let mem=Vec.new<u64>()
+            for line in std.sys.Fs.read_text("evidence/$group-$engine.rss")?.lines() {
+                if line.is_empty() || line.starts_with("#") {continue}
+                let kb=n(line.split(" ")[1])
+                if kb>0 { mem.push(kb) }
+            }
+            assert !mem.is_empty()
+            mem.sort()
+            log("$group,$engine,$t,${mem.len()},${percentile(mem,50)},${percentile(mem,95)},${percentile(mem,100)}")?
+        }
+    }
+}

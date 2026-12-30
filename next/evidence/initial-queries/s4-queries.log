@@ -1,0 +1,8 @@
+ready
+s4 leaf 1
+s4 ngx 1
+s4 leaf 2
+s4 ngx 2
+s4 leaf 3
+s4 ngx 3
+search.sh: line 9: 26033 Terminated: 15          python3 bridge.py ".lab/$group.sqlite" > .lab/bridge.log 2>&1

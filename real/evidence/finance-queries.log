@@ -1,0 +1,8 @@
+ready
+finance leaf 1
+finance ngx 1
+finance leaf 2
+finance ngx 2
+finance leaf 3
+finance ngx 3
+search.sh: line 10: 29636 Terminated: 15          python3 bridge.py ".lab/$group.sqlite" > .lab/bridge.log 2>&1

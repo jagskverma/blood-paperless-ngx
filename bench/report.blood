@@ -1,0 +1,105 @@
+namespace trial
+
+fn num(s:str)->u64 { std.num.parse_u64(s) ?? 0 }
+fn pct(xs:Vec<u64>,p:u64)->u64 {
+    if xs.is_empty() {return 0}
+    xs[(xs.len()*p+99)/100-1]
+}
+fn readLog(name:str)->str needs {std.sys.Fs} {
+    std.sys.Fs.read_text("evidence/$name") ?? ""
+}
+fn queryStats(name:str) needs {std.sys.Fs,std.sys.Stdio} fails {std.sys.IoError} {
+    let ns=Vec.new<u64>()
+    let positive:u64=0
+    let found:u64=0
+    let correct:u64=0
+    let pages:u64=0
+    let ready:u64=0
+    for line in readLog("$name.log").lines(){
+        let f=line.split(" ")
+        if f.len()==2 && f[0]=="ready_ns" {ready=num(f[1])}
+        if f.len()!=8 || f[0]!="query" {continue}
+        if f[4]=="true" {positive+=1}
+        if f[5]=="true" {found+=1}
+        if f[6]=="true" {correct+=1}
+        if f[7]=="true" {pages+=1}
+        ns.push(num(f[3]))
+    }
+    if ns.is_empty() {return}
+    ns.sort()
+    output("$name ready_ns=$ready n=${ns.len()} p50_ns=${pct(ns,50)} p95_ns=${pct(ns,95)} positive=$positive found=$found exact=$correct page=$pages")?
+}
+fn memory(name:str) needs {std.sys.Fs,std.sys.Stdio} fails {std.sys.IoError} {
+    let rss=Vec.new<u64>()
+    for line in readLog("$name.rss").lines(){
+        if line.starts_with("#") {continue}
+        let f=line.split(" ")
+        if f.len()>2 {rss.push(num(f[1]))}
+    }
+    if rss.is_empty(){return}
+    rss.sort()
+    output("$name samples=${rss.len()} median_kib=${pct(rss,50)} max_kib=${pct(rss,100)}")?
+}
+fn batchStats() needs {std.sys.Fs,std.sys.Stdio} fails {std.sys.IoError} {
+    let ns=Vec.new<u64>()
+    let exact:u64=0
+    for line in readLog("batch.tsv").lines() {
+        let f=line.split("\t")
+        let i=ns.len()
+        if f.len()==4 && f[0]==amount(i) && num(f[2])==page(i) && f[3].ends_with("/set/b${i/100}/invoice-${i%100}.pdf") {exact+=1}
+        if f.len()>=2 {ns.push(num(f[1]))}
+    }
+    ns.sort()
+    output("batch n=${ns.len()} exact_document_page=$exact p50_ns=${pct(ns,50)} p95_ns=${pct(ns,95)}")?
+}
+fn report() needs {std.sys.Fs,std.sys.Stdio} fails {std.sys.IoError} {
+    for name in ["upstream","bulk","tuned","ui","browser","delta-up","delta-leaf","vision","tesseract"] {memory(name)?}
+    for round in 1..=3 {
+        for name in ["leaf","up"] {
+            queryStats("$name$round")?
+            memory("$name$round")?
+        }
+    }
+    batchStats()?
+    steady("ui",2,7)?
+    steady("browser",10,14)?
+    for phase in ["ui","browser","upstream","tuned","bulk"] {ramRoles(phase)?}
+}
+
+fn ramRoles(name:str) needs {std.sys.Fs,std.sys.Stdio} fails {std.sys.IoError} {
+    let rows=readLog("$name.csv").lines()
+    if rows.len()<2 {return}
+    let cols=rows[0].trim().split(",")
+    let values=Vec.new<u64>()
+    for j in 1..cols.len() {
+        values.clear()
+        for i in 1..rows.len() {
+            let fields=rows[i].trim().split(",")
+            if fields.len()==cols.len() {values.push(num(fields[j]))}
+        }
+        values.sort()
+        if pct(values,100)>0 {
+            output("$name ${cols[j]} median_kib=${pct(values,50)} max_kib=${pct(values,100)}")?
+        }
+    }
+}
+
+fn steady(name:str,lo:u64,hi:u64) needs {std.sys.Fs,std.sys.Stdio} fails {std.sys.IoError} {
+    let samples=Vec.new<u64>()
+    let browser=Vec.new<u64>()
+    let peak:u64=0
+    for row in readLog("$name.csv").lines() {
+        let f=row.trim().split(",")
+        if f.len()!=10 || f[0]=="ns" { continue }
+        let value=num(f[1])-num(f[9])
+        if value>peak {peak=value}
+        let t=num(f[0])
+        if t>=lo*1000000000 && t<hi*1000000000 {
+            samples.push(value)
+            browser.push(num(f[8]))
+        }
+    }
+    samples.sort()
+    browser.sort()
+    output("$name excluding_driver samples=${samples.len()} steady_kib=${pct(samples,50)} peak_kib=$peak steady_chromium_kib=${pct(browser,50)}")?
+}

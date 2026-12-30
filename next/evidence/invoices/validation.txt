@@ -1,0 +1,13 @@
+documents|10000|distinct checksums|10000
+success|10000
+2 pages|10000
+distinct extracted refs|10000
+extracted amount|10000
+ok
+86836	/workspace/paperless-ngx/next/.lab/invoices/.lab/up/data
+160000	/workspace/paperless-ngx/next/.lab/invoices/.lab/up/media
+41068	/workspace/paperless-ngx/next/.lab/invoices/.lab/up/data/db.sqlite3
+4732	/workspace/paperless-ngx/next/.lab/invoices/.lab/up/data/index
+35908	/workspace/paperless-ngx/next/.lab/invoices/.lab/up/data/log
+40000	/workspace/paperless-ngx/next/.lab/invoices/.lab/up/media/documents/originals
+120000	/workspace/paperless-ngx/next/.lab/invoices/.lab/up/media/documents/thumbnails

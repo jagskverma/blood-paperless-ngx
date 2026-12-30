@@ -1,0 +1,40 @@
+namespace archivebench
+extern service Timer { fn sleep(micros:u32)->i32 = "usleep" }
+fn log(s:str) needs {std.sys.Stdio} fails {std.sys.IoError} {
+    std.sys.Stdio.write_out("$s\n")?
+}
+fn shell(s:str)->str needs {std.sys.Process} fails {std.sys.IoError,std.sys.Nonzero} {
+    let cmd=std.sys.command("/bin/bash")
+    cmd.args.push("-c")
+    cmd.args.push(s.clone())
+    std.sys.Process.run(cmd)?.stdout.trim()
+}
+priv fn ingest(up:bool,finance:bool,expected:str) needs {Timer,std.sys.Stdio,std.sys.Process} fails {std.sys.IoError,std.sys.Nonzero} {
+    let group=if finance {"finance"}else{"s4"}
+    let system=if up {"ngx"}else{"leaf"}
+    let start=std.perf.now_ns()
+    let _=shell("bash stage.sh submit $group $system")?
+    log("submitted_ns ${std.perf.now_ns()-start}")?
+    if up {
+        loop {
+            let count=shell("bash stage.sh progress $group $system")?
+            log("finished ${std.perf.now_ns()-start} $count")?
+            if count==expected {break}
+            if std.perf.now_ns()-start>1800000000000 {log("timeout")?;return}
+            let _=Timer.sleep(500000)
+        }
+    }
+    let finished=std.perf.now_ns()-start
+    let hit=shell("bash stage.sh lookup $group $system")?
+    let elapsed=std.perf.now_ns()-start
+    log("finished_ns $finished\nfirst_search_ns $elapsed\nquery_hits $hit")?
+}
+pub fn main() fails {std.sys.IoError,std.sys.Nonzero,std.Malformed} {
+    provide {std.sys.Host,Timer} {
+        let a=std.os.args()
+        if a.contains("ingest") {ingest(a.contains("ngx"),a.contains("finance"),if a.contains("annotated") {"84"}else if a.contains("finance") {"368"}else{"230"})?}
+        if a.contains("prompts"){prompts()?}
+        if a.contains("report"){report()?}
+        if a.contains("resources"){resources()?}
+    }
+}

@@ -1,0 +1,11 @@
+failure|5
+success|363
+363|53803|363|177710296|2
+ok
+701456	.lab/up/media
+538936	.lab/up/data
+356008	.lab/up/data/db.sqlite3
+180740	.lab/up/data/index
+2188	.lab/up/data/log
+Complete, unique input digests
+All originals verified

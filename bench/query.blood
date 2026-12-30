@@ -1,0 +1,74 @@
+namespace trial
+
+fn query(up:bool,q:str)->str needs {std.sys.Process} fails {std.sys.IoError,std.sys.Nonzero} {
+    let c=std.sys.command(if up {"/usr/bin/curl"} else {"./Leafmark"})
+    if up {
+        c.args.push("-fsS")
+        c.args.push("--config")
+        c.args.push(".lab/auth")
+        c.args.push("http://127.0.0.1:18640/api/documents/?query=$q&page_size=100")
+    } else {
+        c.args.push(".lab/base.sqlite")
+        c.args.push("search")
+        c.args.push(q.clone())
+    }
+    std.sys.Process.run(c)?.stdout
+}
+fn probe(up:bool,i:u64,round:u64) needs {std.sys.Process,std.sys.Stdio} fails {std.sys.IoError,std.sys.Nonzero} {
+    let n=(i*7879+round*359+101)%10000
+    let positive=i<100
+    let q=if positive {amount(n)} else {"${980000+n}.99"}
+    let start=std.perf.now_ns()
+    let raw=query(up,q)?
+    let elapsed=std.perf.now_ns()-start
+    let found=if up { !raw.contains("\"count\":0,") }else{ !raw.is_empty() }
+    let one=if up {raw.contains("\"count\":1,")}else{raw.trim().lines().len()==1}
+    let correct=if up {raw.contains("LM${100000+n}")}else{raw.contains("/set/b${n/100}/invoice-${n%100}.pdf\t")}
+    let exact=positive && correct && one
+    let located=exact && !up && raw.contains("\t${page(n)}\t")
+    output("query $i $q $elapsed $positive $found $exact $located")?
+}
+fn runQueries(up:bool,round:u64) needs {std.sys.Process,std.sys.Stdio} fails {std.sys.IoError,std.sys.Nonzero} {
+    let start=std.perf.now_ns()
+    if up {command("bash bench/start.sh")?}
+    let raw=query(up,"10037.83")?
+    assert raw.contains(if up {"LM100001"}else{"invoice-1.pdf"})
+    output("ready_ns ${std.perf.now_ns()-start}")?
+    for k in 0..8 {let _=query(up,amount(k*173))?}
+    for i in 0..120 {probe(up,i,round)?}
+    if up {command("bash bench/stop.sh")?}
+}
+fn bulk() needs {std.sys.Process,std.sys.Stdio} fails {std.sys.IoError,std.sys.Nonzero} {
+    let start=std.perf.now_ns()
+    command("./Leafmark .lab/base.sqlite import .lab/set --digital >.lab/local.log")?
+    command("./Leafmark .lab/base.sqlite count maintenance >.lab/local.count")?
+    output("bulk_ns ${std.perf.now_ns()-start}")?
+}
+fn delta(up:bool,round:u64) needs {std.sys.Process,std.sys.Fs,std.sys.Stdio,OS} fails {std.sys.IoError,std.sys.Nonzero} {
+    if up {command("bash bench/start.sh")?}
+    assert round>=1 && round<=3
+    let _=query(up,"10037.83")?
+    let label=if round==1 {""} else {"$round"}
+    let expected=if round>1 && up {
+        command("bash bench/phase.sh count")?
+        (std.num.parse_u64((std.sys.Fs.read_text(".lab/count") ?? "").trim()) ?? 0)+100
+    }else{10000+round*100}
+    output("target $expected")?
+    let start=std.perf.now_ns()
+    if up {
+        command("bash bench/phase.sh queue")?
+        for _ in 0..200 {
+            command("bash bench/phase.sh count")?
+            if (std.sys.Fs.read_text(".lab/count") ?? "").trim()=="$expected" {break}
+            let _=OS.delay(200000)
+        }
+        assert (std.sys.Fs.read_text(".lab/count") ?? "").trim()=="$expected"
+    }else{
+        command("./Leafmark .lab/base.sqlite import .lab/delta$label --digital >.lab/delta.log")?
+        command("./Leafmark .lab/base.sqlite count maintenance >.lab/delta.count")?
+    }
+    output("delta_ns ${std.perf.now_ns()-start}")?
+    let raw=query(up,amount(9999+round*100))?
+    assert raw.contains(if up {"LM${109999+round*100}"}else{"invoice-99.pdf"})
+    if up {command("bash bench/stop.sh")?}
+}

@@ -1,0 +1,10 @@
+361|53584|361
+No text|213|0
+Text|53371|177113422
+2
+0
+361|697972560|361
+420909056
+ok
+1311480	.lab/finance.sqlite
+Files .lab/expected and .lab/observed differ

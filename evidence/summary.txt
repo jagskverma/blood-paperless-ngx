@@ -1,0 +1,47 @@
+upstream samples=1964 median_kib=1038896 max_kib=1402816
+bulk samples=16 median_kib=32928 max_kib=33168
+tuned samples=12 median_kib=33360 max_kib=33488
+ui samples=38 median_kib=140112 max_kib=140320
+browser samples=70 median_kib=1061664 max_kib=1797952
+delta-up samples=63 median_kib=1388320 max_kib=1444112
+delta-leaf samples=2 median_kib=1760 max_kib=25152
+vision samples=49 median_kib=103184 max_kib=206976
+tesseract samples=18 median_kib=1305936 max_kib=1640480
+leaf1 ready_ns=5000709 n=120 p50_ns=3834125 p95_ns=4577708 positive=100 found=100 exact=100 page=100
+leaf1 samples=4 median_kib=2416 max_kib=9584
+up1 ready_ns=1409699584 n=120 p50_ns=12995416 p95_ns=15692292 positive=100 found=100 exact=100 page=0
+up1 samples=33 median_kib=727024 max_kib=1070592
+leaf2 ready_ns=5810542 n=120 p50_ns=3919792 p95_ns=5250042 positive=100 found=100 exact=100 page=100
+leaf2 samples=4 median_kib=2432 max_kib=10304
+up2 ready_ns=1270316542 n=120 p50_ns=13119750 p95_ns=15757625 positive=100 found=100 exact=100 page=0
+up2 samples=32 median_kib=728096 max_kib=1071168
+leaf3 ready_ns=5153917 n=120 p50_ns=4115458 p95_ns=5369916 positive=100 found=100 exact=100 page=100
+leaf3 samples=4 median_kib=4496 max_kib=10224
+up3 ready_ns=1268739083 n=120 p50_ns=13133417 p95_ns=15498334 positive=100 found=100 exact=100 page=0
+up3 samples=35 median_kib=727536 max_kib=1069888
+batch n=10000 exact_document_page=10000 p50_ns=68584 p95_ns=82584
+ui excluding_driver samples=25 steady_kib=136976 peak_kib=136976 steady_chromium_kib=0
+browser excluding_driver samples=17 steady_kib=1613408 peak_kib=1614976 steady_chromium_kib=534032
+ui total_kib median_kib=140112 max_kib=140320
+ui leafmark median_kib=136768 max_kib=136976
+ui other median_kib=3344 max_kib=3344
+browser total_kib median_kib=1061664 max_kib=1797952
+browser web median_kib=227312 max_kib=248304
+browser broker median_kib=8944 max_kib=8992
+browser worker median_kib=713568 max_kib=713776
+browser consumer median_kib=109040 max_kib=109056
+browser chromium median_kib=0 max_kib=535616
+browser other median_kib=5888 max_kib=183616
+upstream total_kib median_kib=1038896 max_kib=1402816
+upstream web median_kib=175376 max_kib=278144
+upstream broker median_kib=13280 max_kib=21712
+upstream worker median_kib=795056 max_kib=1016352
+upstream consumer median_kib=17840 max_kib=109056
+upstream converter median_kib=30208 max_kib=151904
+upstream other median_kib=2816 max_kib=122400
+tuned total_kib median_kib=33360 max_kib=33488
+tuned leafmark median_kib=28816 max_kib=28944
+tuned other median_kib=4544 max_kib=4544
+bulk total_kib median_kib=32928 max_kib=33168
+bulk leafmark median_kib=28384 max_kib=28624
+bulk other median_kib=4544 max_kib=4544

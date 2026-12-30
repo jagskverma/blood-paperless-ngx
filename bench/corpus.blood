@@ -1,0 +1,96 @@
+namespace trial
+
+fn amount(n: u64) -> str {
+    let cents = n * 73 % 90 + 10
+    "${10000 + n * 37}.$cents"
+}
+fn page(n: u64) -> u64 { 1 + n % 2 }
+fn pad(n: u64) -> str {
+    let s = "$n"
+    loop {
+        if s.len() >= 10 { break }
+        s = "0$s"
+    }
+    s
+}
+fn pdf(n: u64) -> str {
+    let out = "%PDF-1.4\n"
+    let offsets = "0000000000 65535 f \n"
+    let objects = ["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Count 2 /Kids [4 0 R 6 0 R] >>", "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
+    for obj in objects {
+        offsets.push("${pad(out.len())} 00000 n \n")
+        let i: u64 = if out.len() == 9 { 1 } else if obj.contains("Kids") { 2 } else { 3 }
+        out.push("$i 0 obj\n$obj\nendobj\n")
+    }
+    for p in 1..=2 {
+        let id = 2 + 2 * p
+        offsets.push("${pad(out.len())} 00000 n \n")
+        out.push("$id 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 540 680] /Resources << /Font << /F1 3 0 R >> >> /Contents ${id+1} 0 R >>\nendobj\n")
+        let charge = if p == page(n) { "Balance due    USD ${amount(n)}" } else { "Service record    /    North district" }
+        let stream = "0.10 0.26 0.24 rg 0 555 540 125 re f BT /F1 26 Tf 1 1 1 rg 42 606 Td (Field & Co.     /     INVOICE) Tj 0.1 0.2 0.2 rg /F1 15 Tf 0 -120 Td (Statement   LM${n+100000}   /   2026-03-01) Tj 0 -44 Td (Account   Birch ${n%31}    -    Site ${n%17}) Tj 0 -44 Td (Consulting and equipment maintenance) Tj /F1 22 Tf 0 -90 Td ($charge) Tj /F1 12 Tf 0 -210 Td (SYNTHETIC     /     Page $p of 2) Tj ET\n"
+        offsets.push("${pad(out.len())} 00000 n \n")
+        out.push("${id+1} 0 obj\n<< /Length ${stream.len()} >>\nstream\n${stream}endstream\nendobj\n")
+    }
+    let pos = out.len()
+    out.push("xref\n0 8\n${offsets}trailer\n<< /Size 8 /Root 1 0 R >>\nstartxref\n$pos\n%%EOF\n")
+    out
+}
+fn corpus() needs {std.sys.Fs} fails {std.sys.IoError} {
+    let truth = "path,amount,page,reference,duplicate\n"
+    for n in 0..10100 {
+        let group = if n >= 10000 { "delta" } else { "set/b${n/100}" }
+        let path = "$group/invoice-${n%100}.pdf"
+        if n % 100 == 0 { std.sys.Fs.make_dir_all(".lab/$group")? }
+        let body = pdf(n)
+        std.sys.write_text(".lab/$path",body)?
+        truth.push("$path,${amount(n)},${page(n)},LM${n+100000},0\n")
+        if n < 100 {
+            std.sys.Fs.make_dir_all(".lab/duplicates")?
+            std.sys.write_text(".lab/duplicates/copy-$n.pdf",body)?
+            truth.push("duplicates/copy-$n.pdf,${amount(n)},${page(n)},LM${n+100000},1\n")
+        }
+    }
+    std.sys.write_text(".lab/truth.csv",truth)?
+}
+
+// A one-page, image-only PDF. Only the rasterizer is external.
+fn scans() needs {std.sys.Fs,std.sys.Process} fails {std.sys.IoError,std.sys.Nonzero} {
+    std.sys.Fs.make_dir_all(".lab/scans")?
+    let truth="file,page,amount\n"
+    for i in 0..6 {
+        let n=20000+i
+        std.sys.write_text(".lab/source.pdf",pdf(n))?
+        command(".lab/tools/bin/pdftoppm -singlefile -f ${page(n)} -r 144 -jpeg .lab/source.pdf .lab/raw")?
+        let image=std.sys.Fs.read(".lab/raw.jpg")?
+        let b=std.bytes.Bytes.new()
+        b.push_str("%PDF-1.4\n")
+        let offsets="0000000000 65535 f \n"
+        let instructions="q 540 0 0 680 0 0 cm /Scan Do Q\n"
+        let list=["<< /Type /Catalog /Pages 2 0 R >>","<< /Type /Pages /Count 1 /Kids [3 0 R] >>","<< /Type /Page /Parent 2 0 R /MediaBox [0 0 540 680] /Resources << /XObject << /Scan 5 0 R >> >> /Contents 4 0 R >>","<< /Length ${instructions.len()} >>\nstream\n${instructions}endstream"]
+        for j in 0..4 {
+            offsets.push("${pad(b.len())} 00000 n \n")
+            b.push_str("${j+1} 0 obj\n${list[j]}\nendobj\n")
+        }
+        offsets.push("${pad(b.len())} 00000 n \n")
+        b.push_str("5 0 obj\n<< /Type /XObject /Subtype /Image /Width 1080 /Height 1360 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${image.len()} >>\nstream\n")
+        b.push_bytes(image)
+        b.push_str("\nendstream\nendobj\n")
+        let start=b.len()
+        b.push_str("xref\n0 6\n${offsets}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n$start\n%%EOF\n")
+        std.sys.Fs.write(".lab/scans/scan-$i.pdf",std.bytes.Bytes.into_vec(move b))?
+        truth.push("scan-$i.pdf,1,${amount(n)}\n")
+    }
+    std.sys.write_text("evidence/scans.csv",truth)?
+}
+
+fn more() needs {std.sys.Fs} fails {std.sys.IoError} {
+    let truth="path,amount,page,reference,duplicate\n"
+    for n in 10100..10300 {
+        let root="delta${n/100-99}"
+        if n%100==0 {std.sys.Fs.make_dir_all(".lab/$root")?}
+        let path="$root/invoice-${n%100}.pdf"
+        std.sys.write_text(".lab/$path",pdf(n))?
+        truth.push("$path,${amount(n)},${page(n)},LM${100000+n},0\n")
+    }
+    std.sys.write_text("evidence/extra.csv",truth)?
+}

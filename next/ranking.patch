@@ -1,0 +1,161 @@
+--- search.blood
++++ search.blood
+@@ -62,7 +62,7 @@
+         let text=if q.starts_with("~") && q.len()>1 {q.replace("~","")}else{q.clone()}
+         return "instr(lower(p.body),lower(${quote(text)}))>0"
+     }
+-    let exact=if numeric(q) {" AND amount_count(p.body,${quote(q)})>0"}else{""}
++    let exact=if numeric(q) {" AND instr(p.body,${quote(q)})>0"}else{""}
+     "p.rowid IN (SELECT rowid FROM idx WHERE idx MATCH ${quote(queryText(q))})$exact"
+ }
+ fn labelScore(words:Vec<str>)->str {
+@@ -88,27 +88,27 @@
+     }
+     let needle=quote(queryText(q))
+     let hits="SELECT rowid AS rid,-rank AS value FROM idx WHERE idx MATCH $needle"
++    let prior="1"
++    let join=""
++    let labels=""
++    let guard=""
++    let strength="sum(points) OVER(PARTITION BY id)"
+     if question(q) {
+-        // A document label is constant across its pages. Rank each document
+-        // once, keeping the row of its maximum FTS score (SQLite max rule).
+         let points=labelScore(terms(q))
+-        let names="names AS MATERIALIZED (SELECT id,lower(title||' '||party||' '||tags) AS label FROM doc), weights AS MATERIALIZED (SELECT id,($points) AS boost FROM names)"
+-        let best="SELECT p.id,h.rid,max(h.value) AS score,count(*) AS n FROM hits h JOIN page p ON p.rowid=h.rid GROUP BY p.id"
+-        return "WITH $names, hits AS ($hits), best AS ($best) SELECT $fields FROM best r JOIN page p ON p.rowid=r.rid JOIN doc d ON d.id=r.id JOIN weights w ON w.id=r.id WHERE 1 $filter ORDER BY r.score*(1+w.boost*w.boost)*(1+0.07*min(r.n-1,8)) DESC,d.id DESC $tail"
++        labels="names AS MATERIALIZED (SELECT id,lower(title||' '||party||' '||tags) AS label FROM doc), weights AS MATERIALIZED (SELECT id,($points) AS boost FROM names),"
++        prior="(1+w.boost*w.boost)"
++        join="JOIN weights w ON w.id=p.id"
++        strength="max(points) OVER(PARTITION BY id)*(1+0.07*min(count(*) OVER(PARTITION BY id)-1,8))"
++    } else if numeric(q) {
++        // FTS tokenizes both 1.234 and 1,234 as two words. Keep the exact
++        // separator and favor monetary tables without discarding other numbers.
++        guard="WHERE instr(p.body,${quote(q)})>0"
++        prior="(1+0.08*min(8,length(p.body)-length(replace(replace(replace(replace(p.body,'$',''),'£',''),'€',''),'¥',''))))"
++        strength="max(points) OVER(PARTITION BY id)*(1+0.07*min(count(*) OVER(PARTITION BY id)-1,8))"
+     }
+-    // Prefer concentrated phrase matches over scattered hits in long files.
+-    let pages="SELECT p.id,p.rowid AS rid,p.num,h.value AS points FROM hits h JOIN page p ON p.rowid=h.rid"
+-    let strength="max(points) OVER(PARTITION BY id)*(1+0.07*min(count(*) OVER(PARTITION BY id)-1,8))"
+-    let scale="200.0"
+-    if numeric(q) {
+-        // FTS ignores punctuation. Require a complete, exact amount and
+-        // rank by its frequency with a small BM25 correction.
+-        pages="SELECT id,rid,num,n+0.05*value AS points FROM (SELECT p.id,h.rid,p.num,amount_count(p.body,${quote(q)}) AS n,h.value FROM hits h JOIN page p ON p.rowid=h.rid) WHERE n>0"
+-        strength="sum(points) OVER(PARTITION BY id)"
+-        scale="400.0"
+-    }
+     // Return one best page per document before showing repeated occurrences.
+-    "WITH hits AS MATERIALIZED ($hits), scored AS MATERIALIZED ($pages), ordered AS (SELECT rid,id,row_number() OVER(PARTITION BY id ORDER BY points DESC,num) AS seq,$strength AS strength FROM scored) SELECT $fields FROM ordered r JOIN page p ON p.rowid=r.rid JOIN doc d ON d.id=r.id WHERE 1 $filter ORDER BY r.seq,r.strength/(1+d.count/$scale) DESC,d.id DESC $tail"
++    // Sum phrase evidence across pages. Bound repetition for questions and amounts.
++    "WITH $labels hits AS MATERIALIZED ($hits), scored AS MATERIALIZED (SELECT p.id,p.rowid AS rid,p.num,h.value*$prior AS points FROM hits h JOIN page p ON p.rowid=h.rid $join $guard), ordered AS (SELECT rid,id,row_number() OVER(PARTITION BY id ORDER BY points DESC,num) AS seq,$strength AS strength FROM scored) SELECT $fields FROM ordered r JOIN page p ON p.rowid=r.rid JOIN doc d ON d.id=r.id WHERE 1 $filter ORDER BY r.seq,r.strength DESC,d.id DESC $tail"
+ }
+ fn find(q:str,meta:str,tag:str) needs {Mac,std.sys.Stdio} fails {std.sys.IoError} {
+     Mac.query(selection(q,meta,tag,0))
+--- window.h
++++ window.h
+@@ -166,9 +166,6 @@
+             if(pieces.count>1 && [pattern.lowercaseString hasSuffix:@"s"]){
+                 pattern=[[pattern substringToIndex:pattern.length-1] stringByAppendingString:@"['’]?s"];
+             }
+-            if(pieces.count>1 && [term rangeOfCharacterFromSet:[NSCharacterSet characterSetWithCharactersInString:@"0123456789.,"].invertedSet].location==NSNotFound){
+-                pattern=[NSString stringWithFormat:@"(?<![0-9][.,])(?<![0-9])%@(?![0-9]|[.,][0-9])",[NSRegularExpression escapedPatternForString:term]];
+-            }
+             NSRegularExpression *re=[NSRegularExpression regularExpressionWithPattern:pattern options:NSRegularExpressionCaseInsensitive error:nil];
+             for(NSTextCheckingResult *match in [re matchesInString:body options:0 range:NSMakeRange(0,body.length)]){
+                 PDFSelection *sel=[pg selectionForRange:match.range];
+--- window.blood
++++ window.blood
+@@ -127,17 +127,13 @@
+         Mac.set(33,if count=="0" {"Drop a PDF or folder here, or choose Import files."}else{"No matching pages. Clear the filters to see all documents."})
+     }
+ }
+-fn issueCounts()->str needs {Mac} {
+-    let warnings=scalar("SELECT count(*) FROM warning WHERE reason NOT LIKE 'Recovered%'")
+-    let repaired=scalar("SELECT count(*) FROM warning WHERE reason LIKE 'Recovered%'")
++fn report() needs {Mac} {
++    let warnings=scalar("SELECT count(*) FROM warning")
+     let empty=scalar("SELECT count(*) FROM page WHERE mode='No text'")
+     let copies=scalar("SELECT count(*) FROM origin")
+     let duplicates=scalar("SELECT (SELECT count(*) FROM origin)-(SELECT count(*) FROM doc)")
+-    "$copies source paths · $duplicates duplicate paths\nRecovered $repaired · Skipped $warnings · Pages without text $empty"
+-}
+-fn report() needs {Mac} {
+     let rows=scalar("SELECT group_concat(reason||'  ·  '||path,char(10)) FROM (SELECT reason,path FROM warning UNION ALL SELECT 'No text, page '||num,path FROM page JOIN doc USING(id) WHERE mode='No text' LIMIT 8)")
+-    Mac.notice("Import report","${issueCounts()}\n\nFirst 8 issues\n$rows")
++    Mac.notice("Import report","$copies source paths · $duplicates duplicate paths · $warnings skipped files · $empty pages without text\n\nFirst 8 issues\n$rows")
+ }
+ fn dispatch(mut d:Desk,db:str,key:i32) needs {Mac} {
+     if key==0 {
+--- platform.m
++++ platform.m
+@@ -35,28 +35,11 @@
+ static void source(sqlite3_context *ctx,int argc,sqlite3_value **argv){
+     sqlite3_result_blob64(ctx,data.bytes,data.length,SQLITE_TRANSIENT);
+ }
+-// SQLite callback, called only for pages that passed the FTS token prefilter.
+-// A comma or period that joins two digits continues the same amount.
+-static int digit(unsigned char c){return c>='0' && c<='9';}
+-static int decimalMark(unsigned char c){return c=='.'||c==',';}
+-static void amountCount(sqlite3_context *ctx,int argc,sqlite3_value **argv){
+-    const unsigned char *body=sqlite3_value_text(argv[0]),*q=sqlite3_value_text(argv[1]);
+-    int n=sqlite3_value_bytes(argv[0]),m=sqlite3_value_bytes(argv[1]),hits=0;
+-    if(body && q && m>0)for(int i=0;i<=n-m;i++){
+-        if(body[i]!=*q || memcmp(body+i,q,m))continue;
+-        if((i && digit(body[i-1])) || (i>=2 && decimalMark(body[i-1]) && digit(body[i-2])))continue;
+-        int j=i+m;
+-        if((j<n && digit(body[j])) || (j+1<n && decimalMark(body[j]) && digit(body[j+1])))continue;
+-        hits++; i=j-1;
+-    }
+-    sqlite3_result_int(ctx,hits);
+-}
+ void lm_open(ARG(path)){
+     fm=NSFileManager.defaultManager;
+     umask(0077);
+     report(sqlite3_open(STR(path).fileSystemRepresentation,&db));
+     sqlite3_busy_timeout(db,10000);
+-    report(sqlite3_create_function(db,"amount_count",2,SQLITE_UTF8|SQLITE_DIRECTONLY|SQLITE_DETERMINISTIC,NULL,amountCount,NULL,NULL));
+     report(sqlite3_create_function(db,"source",0,SQLITE_UTF8|SQLITE_DIRECTONLY,NULL,source,NULL,NULL));
+ }
+ void lm_finish(void){sqlite3_finalize(stmt);stmt=NULL;}
+--- tests.blood
++++ tests.blood
+@@ -19,7 +19,6 @@
+         assert scalar("SELECT count(*) FROM origin")=="3"
+         assert scalar("SELECT count(*) FROM page")=="4"
+         assert scalar("SELECT num FROM page p WHERE ${whereText("10037.83")}")=="2"
+-        assert issueCounts().contains("Recovered 0 · Skipped 0")
+         assert scalar(selection("10037.83","","",0))=="1"
+         edit(1,"Test's","A's","Paid, legal")
+         assert scalar(selection("10037.83","A's","LEGAL",0))=="1"
+@@ -123,7 +122,6 @@
+         defer Mac.close()
+         assert ingestFile("$dir/broken.pdf",false)=="Invalid PDF"
+         assert ingestFile("$dir/partial.pdf",false).starts_with("Added")
+-        assert issueCounts().contains("Recovered 1 · Skipped 1")
+         assert scalar(selection("10037.83","","",0))=="1"
+         assert reindex(1,false).contains("2 pages")
+         assert loadOriginal(1)
+@@ -184,20 +182,3 @@
+         assert scalar(selection("\" OR * NEAR(\"","","",0))==""
+     }
+ }
+-
+-test "amount boundaries, question grouping and filters" {
+-    provide {Mac} {
+-        openArchive(":memory:")
+-        defer Mac.close()
+-        Mac.exec("INSERT INTO doc(hash,path,title,count,tags) VALUES('x','a','Rent 2024',2,'office'),('y','b','Rent 2023',1,'home')")
+-        Mac.exec("INSERT INTO page(id,num,body,mode,boxes) VALUES(1,1,'Rent 1,500,000 and 31,500 or 1,500.40','Text','[]'),(1,2,'Rent 1.500','Text','[]'),(2,1,'Rent $1,500.','Text','[]')")
+-        assert scalar(selection("1,500","","",0))=="2"
+-        assert scalar(selection("1,500","","",1))==""
+-        assert scalar(selection("500.40","","",0))==""
+-        assert scalar("SELECT count(*) FROM page p WHERE ${whereText("1,500")}")=="1"
+-        assert scalar("SELECT amount_count('1.23, 1.23. And 1.234','1.23')")=="2"
+-        assert scalar(selection("Rent?","","",2))==""
+-        assert scalar(selection("Rent?","2023","",0))=="2"
+-        assert scalar(selection("Rent?","","office",0))=="1"
+-    }
+-}

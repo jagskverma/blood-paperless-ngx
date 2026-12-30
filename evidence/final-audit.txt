@@ -1,0 +1,20 @@
+final
+dc0cebb4f8a8affca3918604d8434b4f00d003181da294da37f0ef0226e16943  Leafmark
+348c74759c23334e6e0286215fe942d1fd11d65050c9a06dfc216b35066ebf80  bench/run
+356	Leafmark
+timed (baseline and tuned)
+258cdbab928775f95da4a3bc708883485c58de72eece38f72befc7a277d70641  .lab/first
+6a1676ce3b63e89a11fd84e20d946a072107ae30203083508c6871c403da0c45  .lab/tuned
+archive
+10300 documents
+7858	2	invoice-1.pdf	/workspace/paperless-ngx/.lab/set/b0/invoice-1.pdf	Text
+Leafmark:
+	/usr/lib/libsqlite3.dylib (compatibility version 9.0.0, current version 382.0.0)
+	/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation (compatibility version 300.0.0, current version 5026.5.4)
+	/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit (compatibility version 45.0.0, current version 2685.60.104)
+	/System/Library/Frameworks/PDFKit.framework/Versions/A/PDFKit (compatibility version 1.0.0, current version 1451.5.3)
+	/System/Library/Frameworks/Vision.framework/Versions/A/Vision (compatibility version 1.0.0, current version 9.5.4)
+	/System/Library/Frameworks/QuartzCore.framework/Versions/A/QuartzCore (compatibility version 1.2.0, current version 1195.14.4)
+	/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1356.0.0)
+	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation (compatibility version 150.0.0, current version 5026.5.4)
+	/usr/lib/libobjc.A.dylib (compatibility version 1.0.0, current version 228.0.0)

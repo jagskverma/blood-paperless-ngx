@@ -1,0 +1,15 @@
+ready
+1000
+2000
+3000
+4000
+5000
+6000
+7000
+8000
+9000
+10000
+11000
+12000
+13000
+sweep.sh: line 23: 42287 Terminated: 15          python3 "$root/bridge.py" .lab/base.sqlite > .lab/bridge.log 2>&1

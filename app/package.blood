@@ -1,0 +1,13 @@
+Package {
+    name: "leaf"
+    entry: "leaf.main"
+    ffi: Ffi {
+        symbols: ["lm_*"]
+        macos: Link {
+            c_sources: ["platform.m"]
+            c_flags: ["-fobjc-arc"]
+            frameworks: ["Foundation","AppKit","PDFKit","Vision","QuartzCore"]
+            libs: ["sqlite3"]
+        }
+    }
+}

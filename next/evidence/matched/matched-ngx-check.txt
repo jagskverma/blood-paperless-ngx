@@ -1,0 +1,10 @@
+success|84
+84|12013|84|40031460|0
+ok
+164868	.lab/up/media
+125180	.lab/up/data
+81276	.lab/up/data/db.sqlite3
+43320	.lab/up/data/index
+584	.lab/up/data/log
+Complete, unique input digests
+All originals verified

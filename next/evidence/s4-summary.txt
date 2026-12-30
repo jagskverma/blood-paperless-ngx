@@ -1,0 +1,12 @@
+leaf 230 1.0 1.0 0
+ngx 230 0.895 0.844 0
+leaf rechnung {'median_ms': 6.2, 'p95_ms': 6.6, 'rps': 161.0} 0
+leaf zwetschgenröster {'median_ms': 5.4, 'p95_ms': 6.1, 'rps': 184.69} 0
+leaf 1 errors 0 no hits 1 rare files ['t017.pdf', 't088.pdf', 't151.pdf']
+leaf 2 errors 0 no hits 1 rare files ['t017.pdf', 't088.pdf', 't151.pdf']
+leaf 3 errors 0 no hits 1 rare files ['t017.pdf', 't088.pdf', 't151.pdf']
+ngx rechnung {'median_ms': 7.6, 'p95_ms': 9.5, 'rps': 118.4} 0
+ngx zwetschgenröster {'median_ms': 7.0, 'p95_ms': 9.0, 'rps': 127.64} 0
+ngx 1 errors 0 no hits 1 rare files ['t017.pdf', 't088.pdf', 't151.pdf']
+ngx 2 errors 0 no hits 1 rare files ['t017.pdf', 't088.pdf', 't151.pdf']
+ngx 3 errors 0 no hits 1 rare files ['t017.pdf', 't088.pdf', 't151.pdf']

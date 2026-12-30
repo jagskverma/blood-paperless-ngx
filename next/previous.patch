@@ -1,0 +1,568 @@
+--- archive.blood
++++ archive.blood
+@@ -26,25 +26,12 @@
+         CREATE TABLE IF NOT EXISTS page(
+             rowid INTEGER PRIMARY KEY, id INTEGER REFERENCES doc, num INTEGER, body TEXT,
+             mode TEXT, boxes TEXT, UNIQUE(id,num));
+-        PRAGMA cache_size=-32768;
+-        PRAGMA temp_store=MEMORY;
+-        PRAGMA wal_autocheckpoint=8192;
+-    "#)
+-    if scalar("PRAGMA user_version")=="0" {
+-        Mac.exec(r#"BEGIN IMMEDIATE;
+-        DROP TRIGGER IF EXISTS ai;
+-        DROP TRIGGER IF EXISTS ad;
+-        DROP TABLE IF EXISTS idx;
+-        CREATE VIRTUAL TABLE idx USING fts5(body,content='page',tokenize='unicode61 remove_diacritics 2');
+-        INSERT INTO idx(idx) VALUES('rebuild');
++        CREATE VIRTUAL TABLE IF NOT EXISTS idx USING fts5(body,content='page',tokenize='trigram');
+         CREATE TRIGGER IF NOT EXISTS ai AFTER INSERT ON page BEGIN
+             INSERT INTO idx(rowid,body) VALUES(new.rowid,new.body); END;
+         CREATE TRIGGER IF NOT EXISTS ad AFTER DELETE ON page BEGIN
+             INSERT INTO idx(idx,rowid,body) VALUES('delete',old.rowid,old.body); END;
+-        PRAGMA user_version=2;
+-        COMMIT;"#)
+-    }
+-    Mac.exec(r#"CREATE TABLE IF NOT EXISTS pending(root TEXT PRIMARY KEY);
++        CREATE TABLE IF NOT EXISTS pending(root TEXT PRIMARY KEY);
+         CREATE TABLE IF NOT EXISTS warning(path TEXT PRIMARY KEY,reason TEXT);
+     "#)
+ }
+@@ -56,29 +43,33 @@
+ }
+ fn indexPages(id:u64,count:i32,ocr:bool)->u64 needs {Mac} {
+     let empty:u64 = 0
+-    Mac.query("INSERT INTO page(id,num,body,mode,boxes) VALUES($id,?1,?2,?3,?4)")
+-    defer Mac.finish()
+     for i in 0..count {
+         Mac.page(i)
+-        let mode="Text"
+-        if Mac.blank()==1 {
+-            if ocr {Mac.ocr(i)}
+-            if Mac.blank()==1 {mode="No text";empty+=1}
+-            else {mode="OCR"}
++        let body = readback()
++        let mode = "Text"
++        let boxes = "[]"
++        if body.trim().is_empty() && ocr {
++            Mac.ocr(i)
++            body = readback()
++            Mac.boxes()
++            boxes = readback()
++            mode = "OCR"
+         }
+-        Mac.insertPage(i+1,mode,if mode=="OCR" {1}else{0})
++        if body.trim().is_empty() {
++            mode = "No text"
++            empty += 1
++        }
++        Mac.exec("INSERT INTO page(id,num,body,mode,boxes) VALUES($id,${i+1},${quote(body)},'$mode',${quote(boxes)})")
+     }
+     empty
+ }
+ fn reindex(id:u64,ocr:bool)->str needs {Mac} {
+     if !loadOriginal(id) { return "Missing original" }
+-    defer Mac.releaseDoc()
+     let count = Mac.pdf()
+-    if count==0 { count=recover() }
+     if count <= 0 { return "Cannot read original" }
+     Mac.exec("BEGIN IMMEDIATE;DELETE FROM page WHERE id=$id")
+     let empty = indexPages(id,count,ocr)
+-    Mac.exec("UPDATE doc SET count=$count WHERE id=$id;COMMIT")
++    Mac.exec("COMMIT")
+     "Indexed $count pages · $empty without text"
+ }
+ fn edit(id:u64,title:str,party:str,tags:str) needs {Mac} {
+@@ -98,87 +89,52 @@
+     Mac.exec("INSERT OR REPLACE INTO warning VALUES(${quote(path)},${quote(reason)})")
+     reason.clone()
+ }
+-struct Ticket {
+-    path:str, slot:i32, hash:str="", result:str="", size:u64=0
+-}
+-fn enqueue(path:str,slot:i32)->Ticket needs {Mac} {
+-    let t=Ticket{path:path.clone(),slot:slot}
+-    if !path.lower().ends_with(".pdf") {t.result=warn(path,"Unsupported type");return t}
++fn ingestFile(path:str,ocr:bool)->str needs {Mac} {
++    if !path.lower().ends_with(".pdf") { return warn(path,"Unsupported type") }
+     Mac.hash(path)
+-    t.hash=readback()
+-    if t.hash.is_empty() {t.result=warn(path,"Empty, unreadable or over 128 MiB");return t}
++    let hash=readback()
++    if hash.is_empty() { return warn(path,"Empty, unreadable or over 128 MiB") }
+     let key=quote(path)
+-    let existing=scalar("SELECT id FROM doc WHERE hash='${t.hash}'")
++    let find="SELECT id FROM doc WHERE hash='$hash'"
++    let existing=scalar(find)
+     if !existing.is_empty() {
+-        Mac.exec("INSERT OR IGNORE INTO origin VALUES($existing,$key);DELETE FROM warning WHERE path=$key AND reason NOT LIKE 'Recovered%'")
+-        t.result="Duplicate"
+-    } else {
+-        t.size=Mac.size()
+-        Mac.submit(slot)
++        Mac.exec("INSERT OR IGNORE INTO origin VALUES($existing,$key);DELETE FROM warning WHERE path=$key")
++        return "Duplicate"
+     }
+-    t
+-}
+-fn storeDocument(t:Ticket,ocr:bool)->str needs {Mac} {
+-    if !t.result.is_empty(){return t.result.clone()}
+-    let count=Mac.take(t.slot)
+-    defer Mac.releaseDoc()
+-    let path=t.path
+-    if count== -2 {return warn(path,"Over 50,000 pages")}
+-    if count<0 {return warn(path,"Locked PDF")}
+-    let recovered=count==0
+-    if recovered {count=recover()}
+-    if count==0 {return warn(path,"Invalid PDF")}
+-    let key=quote(path)
++    let count=Mac.pdf()
++    if count<0 { return warn(path,"Locked PDF") }
++    if count==0 { return warn(path,"Invalid PDF") }
+     Mac.exec("SAVEPOINT document")
+-    Mac.exec("INSERT OR IGNORE INTO doc(hash,path,title,count) VALUES('${t.hash}',$key,${quote(basename(path))},$count)")
++    Mac.exec("INSERT OR IGNORE INTO doc(hash,path,title,count) VALUES('$hash',$key,${quote(basename(path))},$count)")
+     let inserted=scalar("SELECT changes()")=="1"
+-    let id=std.num.parse_u64(scalar("SELECT id FROM doc WHERE hash='${t.hash}'")) ?? 0
++    let id=std.num.parse_u64(scalar(find)) ?? 0
+     assert id>0
+     Mac.exec("INSERT OR IGNORE INTO origin VALUES($id,$key);DELETE FROM warning WHERE path=$key")
+     if !inserted { Mac.exec("RELEASE document"); return "Duplicate" }
+     Mac.exec("INSERT INTO original VALUES($id,source())")
+     let empty=indexPages(id,count,ocr)
+-    if recovered {let _=warn(path,"Recovered page index · original preserved")}
+     Mac.exec("RELEASE document")
+-    if recovered {"Added · recovered $count pages"}else if empty==0 {"Added"} else { "Added · $empty pages without text" }
++    if empty==0 { "Added" } else { "Added · $empty pages without text" }
+ }
+-priv fn ingestFile(path:str,ocr:bool)->str needs {Mac} {
+-    storeDocument(enqueue(path,0),ocr)
+-}
+ fn ingest(root:str,ocr:bool) needs {Mac,std.sys.Stdio} fails {std.sys.IoError} {
+     Mac.exec("INSERT OR IGNORE INTO pending VALUES(${quote(root)})")
+     Mac.list(root)
+     let added:u64=0
+     let duplicates:u64=0
+     let skipped:u64=0
++    // Amortize full WAL sync and FTS segment creation on digital folder imports.
+     let batch:u64=0
+     let started=std.perf.now_ns()
+-    // Parse independently, commit in enumeration order. Keep one writer and bound read-ahead.
+-    let queue=Vec.new<Ticket>()
+-    let end=false
+-    let head:u64=0
+-    let pending:u64=0
+-    let limit:u64=6
+     loop {
+-        loop {
+-            let next=queue.len()
+-            if end || next>=head+limit || pending>=48000000 {break}
+-            Mac.pool(1)
+-            Mac.next()
+-            let path=readback()
+-            if path.is_empty(){end=true;Mac.pool(0);break}
+-            let ticket=enqueue(path,(next%limit).to_i32())
+-            pending+=ticket.size
+-            queue.push(ticket)
+-            Mac.pool(0)
+-        }
+-        if head==queue.len(){break}
++        Mac.next()
++        let path=readback()
++        if path.is_empty() { break }
+         if !ocr && batch==0 {
+             Mac.exec("BEGIN IMMEDIATE")
+             started=std.perf.now_ns()
+         }
+         Mac.pool(1)
+-        let result=storeDocument(queue[head],ocr)
++        let result=ingestFile(path,ocr)
+         Mac.pool(0)
+         if !ocr {
+             batch+=1
+@@ -190,10 +146,7 @@
+         if result.starts_with("Added") { added+=1 }
+         else if result=="Duplicate" { duplicates+=1 }
+         else { skipped+=1 }
+-        if result!="Added" { std.sys.Stdio.write_out("$result\t${queue[head].path}\n")? }
+-        pending-=queue[head].size
+-        head+=1
+-        if head>=limit*20 {queue=queue.slice(head,queue.len());head=0}
++        if result!="Added" { std.sys.Stdio.write_out("$result\t$path\n")? }
+     }
+     if batch>0 {Mac.exec("COMMIT")}
+     Mac.exec("DELETE FROM pending WHERE root=${quote(root)}")
+--- main.blood
++++ main.blood
+@@ -17,14 +17,7 @@
+     fn pdf()->i32 = "lm_pdf"
+     fn page(i:i32) = "lm_page"
+     fn ocr(i:i32) = "lm_ocr"
+-    fn submit(slot:i32) = "lm_submit"
+-    fn take(slot:i32)->i32 = "lm_take"
+-    fn releaseDoc() = "lm_release_doc"
+-    fn size()->u64 = "lm_size"
+-    fn blank()->i32 = "lm_blank"
+-    fn bytes(mut buf:[u8]) = "lm_bytes"
+-    fn recover(prefix:u64,suffix:[u8])->i32 = "lm_recover"
+-    fn insertPage(number:i32,mode:[u8],ocr:i32) = "lm_insert_page"
++    fn boxes() = "lm_boxes"
+     fn window(w:i32,h:i32,name:[u8]) = "lm_window"
+     fn control(kind:i32,key:i32,x:i32,y:i32,w:i32,h:i32,rgb:i32,title:[u8]) = "lm_control"
+     fn set(key:i32,value:[u8]) = "lm_set"
+--- search.blood
++++ search.blood
+@@ -1,114 +1,24 @@
+ namespace leaf
+ 
+-fn quotedPhrase(q:str)->str {
+-    "\"${q.replace("\"","\"\"")}\""
+-}
+-fn terms(q:str)->Vec<str> {
+-    let s=q.lower()
+-    for c in ["\t","\n","\r",",",".","?","!","-","_","/","(",")","[","]",":",";","\"","’","'","&","%","$"] {s=s.replace(c," ")}
+-    let words=Vec.new<str>()
+-    let stop=" a an by it i and or of as be to is at in on was for are did than with company based given has have had from through which who where what when why how that this your you would can will could should the does were any their them use using information please answer question provide following assume show about during amount millions million billion usd "
+-    for part in s.split(" "){
+-        if part.len()<2 || stop.contains(" $part ") {continue}
+-        let w=part.clone()
+-        // Search a fiscal year in both prose and ordinary filenames.
+-        if w.starts_with("fy") && w.len()==6 {w=w.replace("fy","")}
+-        if !words.contains(w) {words.push(w.clone())}
+-        if words.len()>=18 {break}
+-    }
+-    words
+-}
+-fn question(q:str)->bool {
+-    !q.starts_with("\"") && (q.contains("?") || q.split(" ").len()>8)
+-}
+-fn queryText(q:str)->str {
+-    if question(q){
+-        let clauses=Vec.new<str>()
+-        for w in terms(q){clauses.push(quotedPhrase(w))}
+-        if !clauses.is_empty(){return std.text.join(clauses," OR ")}
+-    }
+-    if q.ends_with("*") && q.len()>1 {return "${quotedPhrase(q.replace("*",""))}*"}
+-    // Allow a possessive at the end of a multiword phrase even if the user
+-    // omitted the apostrophe. Unicode61 splits a typographic apostrophe.
+-    if q.contains(" ") && q.lower().ends_with("s") && !q.ends_with("\"") {
+-        let parts=q.lower().split("s")
+-        let stem=""
+-        for i in 0..parts.len()-1 {if i>0 {stem.push("s")};stem.push(parts[i])}
+-        return "${quotedPhrase(q)} OR ${quotedPhrase("$stem s")}"
+-    }
+-    quotedPhrase(q)
+-}
+-fn numeric(q:str)->bool {
+-    let digits:u64=0
+-    let separator=false
+-    for c in q.chars(){
+-        if c>=48 && c<=57 {digits+=1}
+-        else if c==44 || c==46 {separator=true}
+-        else {return false}
+-    }
+-    digits>=2 && separator
+-}
+-fn literal(q:str)->bool {
+-    let n:u64=0
+-    for c in q.chars(){
+-        if c>=0x3040 && c<=0x9fff {return true}
+-        n+=1
+-    }
+-    q.starts_with("~") || n<3
+-}
+ fn whereText(q:str)->str {
+     if q.is_empty() { return "p.num=1" }
+-    if literal(q) {
+-        let text=if q.starts_with("~") && q.len()>1 {q.replace("~","")}else{q.clone()}
+-        return "instr(lower(p.body),lower(${quote(text)}))>0"
++    let letters:u64=0
++    for c in q.chars() { letters+=1; if letters>=3 { break } }
++    if letters<3 {
++        return "instr(lower(p.body),lower(${quote(q)}))>0"
+     }
+-    let exact=if numeric(q) {" AND instr(p.body,${quote(q)})>0"}else{""}
+-    "p.rowid IN (SELECT rowid FROM idx WHERE idx MATCH ${quote(queryText(q))})$exact"
++    let phrase = "\"${q.replace("\"","\"\"")}\""
++    "p.rowid IN (SELECT rowid FROM idx WHERE idx MATCH ${quote(phrase)})"
+ }
+-fn labelScore(words:Vec<str>)->str {
+-    let points="0"
+-    for w in words {
+-        let boost:u64=if w.len()>=4 {4}else{2}
+-        points.push("+$boost*(instr(label,${quote(w)})>0)")
+-    }
+-    points
+-}
+ fn selection(q:str,meta:str,tag:str,offset:u64)->str {
+-    let filter=""
++    let cond=whereText(q)
+     if !meta.is_empty() {
+-        filter.push(" AND instr(lower(d.title||' '||d.party||' '||d.path||' '||d.tags),lower(${quote(meta)}))>0")
++        cond.push(" AND instr(lower(d.title||' '||d.party||' '||d.path||' '||d.tags),lower(${quote(meta)}))>0")
+     }
+     if !tag.is_empty() {
+-        filter.push(" AND instr(','||lower(replace(d.tags,', ',','))||',',lower(${quote(",$tag,")}))>0")
++        cond.push(" AND instr(','||lower(replace(d.tags,', ',','))||',',lower(${quote(",$tag,")}))>0")
+     }
+-    let fields="d.id,p.num,d.title,d.path,d.party,d.tags,d.count,p.mode,p.boxes,d.added"
+-    let tail="LIMIT 101 OFFSET $offset"
+-    if q.is_empty() || literal(q){
+-        return "SELECT $fields FROM page p JOIN doc d ON d.id=p.id WHERE ${whereText(q)}$filter ORDER BY d.id DESC,p.num $tail"
+-    }
+-    let needle=quote(queryText(q))
+-    let hits="SELECT rowid AS rid,-rank AS value FROM idx WHERE idx MATCH $needle"
+-    let prior="1"
+-    let join=""
+-    let labels=""
+-    let guard=""
+-    let strength="sum(points) OVER(PARTITION BY id)"
+-    if question(q) {
+-        let points=labelScore(terms(q))
+-        labels="names AS MATERIALIZED (SELECT id,lower(title||' '||party||' '||tags) AS label FROM doc), weights AS MATERIALIZED (SELECT id,($points) AS boost FROM names),"
+-        prior="(1+w.boost*w.boost)"
+-        join="JOIN weights w ON w.id=p.id"
+-        strength="max(points) OVER(PARTITION BY id)*(1+0.07*min(count(*) OVER(PARTITION BY id)-1,8))"
+-    } else if numeric(q) {
+-        // FTS tokenizes both 1.234 and 1,234 as two words. Keep the exact
+-        // separator and favor monetary tables without discarding other numbers.
+-        guard="WHERE instr(p.body,${quote(q)})>0"
+-        prior="(1+0.08*min(8,length(p.body)-length(replace(replace(replace(replace(p.body,'$',''),'£',''),'€',''),'¥',''))))"
+-        strength="max(points) OVER(PARTITION BY id)*(1+0.07*min(count(*) OVER(PARTITION BY id)-1,8))"
+-    }
+-    // Return one best page per document before showing repeated occurrences.
+-    // Sum phrase evidence across pages. Bound repetition for questions and amounts.
+-    "WITH $labels hits AS MATERIALIZED ($hits), scored AS MATERIALIZED (SELECT p.id,p.rowid AS rid,p.num,h.value*$prior AS points FROM hits h JOIN page p ON p.rowid=h.rid $join $guard), ordered AS (SELECT rid,id,row_number() OVER(PARTITION BY id ORDER BY points DESC,num) AS seq,$strength AS strength FROM scored) SELECT $fields FROM ordered r JOIN page p ON p.rowid=r.rid JOIN doc d ON d.id=r.id WHERE 1 $filter ORDER BY r.seq,r.strength DESC,d.id DESC $tail"
++    "SELECT d.id,p.num,d.title,d.path,d.party,d.tags,d.count,p.mode,p.boxes,d.added FROM page p JOIN doc d ON d.id=p.id WHERE $cond ORDER BY d.id DESC,p.num LIMIT 101 OFFSET $offset"
+ }
+ fn find(q:str,meta:str,tag:str) needs {Mac,std.sys.Stdio} fails {std.sys.IoError} {
+     Mac.query(selection(q,meta,tag,0))
+--- tests.blood
++++ tests.blood
+@@ -72,8 +72,6 @@
+         assert field(32)=="1"
+         Mac.set(10,"380037.93")
+         click(mut d,db,11)
+-        assert d.query=="380037.93"
+-        assert d.pages.len()==1 && d.pages[0]=="2"
+         assert d.id>0 && d.number==2 && field(22).contains("1 highlighted")
+         Mac.set(26,"Field & Co.")
+         Mac.set(27,"invoice, review")
+@@ -93,92 +91,5 @@
+         assert d.number==1
+         click(mut d,db,23)
+         assert d.number==2
+-        let original=std.sys.Fs.read_text("../.lab/set/b0/invoice-1.pdf")?
+-        let tail="${original.split("xref")[0]}xref\n0 8\n00000"
+-        std.sys.write_text("$root/short.pdf",tail)?
+-        assert ingestFile("$root/short.pdf",false).starts_with("Added")
+-        Mac.set(15,"")
+-        Mac.set(10,"10037.83")
+-        click(mut d,db,11)
+-        assert d.number==2 && field(22).contains("1 highlighted")
+-        click(mut d,db,31)
+-        assert d.number==2 && field(22).contains("1 highlighted")
+-        Mac.inject("$root/raw.pdf")
+-        click(mut d,db,30)
+-        assert std.sys.Fs.read_text("$root/raw.pdf")?==tail
+     }
+ }
+-
+-test "partial xref recovery keeps original and supports reindex" {
+-    provide {Mac,std.sys.Host} {
+-        let scratch=std.r#test.TempDir.with_prefix("leafmark-recovery")?
+-        defer std.r#test.TempDir.close_quiet(move scratch)
+-        let dir=scratch.path()
+-        let complete=std.sys.Fs.read_text("../.lab/set/b0/invoice-1.pdf")?
+-        let truncated="${complete.split("xref")[0]}xref\n0 8\n00000"
+-        std.sys.write_text("$dir/partial.pdf",truncated)?
+-        std.sys.write_text("$dir/broken.pdf","%PDF-1.4\n1 0 obj\n/Type /Catalog\nxref\n0 3\n")?
+-        openArchive("$dir/store.sqlite")
+-        defer Mac.close()
+-        assert ingestFile("$dir/broken.pdf",false)=="Invalid PDF"
+-        assert ingestFile("$dir/partial.pdf",false).starts_with("Added")
+-        assert scalar(selection("10037.83","","",0))=="1"
+-        assert reindex(1,false).contains("2 pages")
+-        assert loadOriginal(1)
+-        assert Mac.write("$dir/export.pdf")==1
+-        assert std.sys.Fs.read_text("$dir/export.pdf")?==truncated
+-        assert scalar("SELECT count(*) FROM original")=="1"
+-        assert scalar("PRAGMA integrity_check")=="ok"
+-    }
+-}
+-
+-test "queued duplicates, mixed inputs, rollover and restart" {
+-    provide {Mac,std.sys.Host} {
+-        let tmp=std.r#test.TempDir.with_prefix("leafmark-queue")?
+-        defer std.r#test.TempDir.close_quiet(move tmp)
+-        let root=tmp.path()
+-        std.sys.Fs.make_dir_all("$root/in")?
+-        for i in 0u64..257 {
+-            std.sys.Fs.write("$root/in/copy-$i.pdf",std.sys.Fs.read("../.lab/set/b0/invoice-${i%83}.pdf")?)?
+-        }
+-        std.sys.write_text("$root/in/nope.txt","unsupported")?
+-        std.sys.write_text("$root/in/empty.pdf","")?
+-        openArchive("$root/archive.sqlite")
+-        ingest("$root/in",false)?
+-        Mac.close()
+-        openArchive("$root/archive.sqlite")
+-        defer Mac.close()
+-        assert scalar("SELECT count(*) FROM doc")=="83"
+-        assert scalar("SELECT count(*) FROM origin")=="257"
+-        assert scalar("SELECT count(*) FROM warning")=="2"
+-        assert scalar("SELECT count(*) FROM pending")=="0"
+-        assert scalar("SELECT count(*) FROM page")=="166"
+-        for i in 1u64..=83 {
+-            let src=scalar("SELECT path FROM doc WHERE id=$i")
+-            assert loadOriginal(i)
+-            assert Mac.write("$root/verify-$i.pdf")==1
+-            assert std.sys.Fs.read("$root/verify-$i.pdf")?==std.sys.Fs.read(src)?
+-        }
+-        assert scalar("SELECT count(*) FROM page p WHERE ${whereText("10037.83")}")=="1"
+-        assert scalar("SELECT count(*) FROM page p WHERE ${whereText("neverexists735")}")=="0"
+-        Mac.exec("INSERT INTO idx(idx,rank) VALUES('integrity-check',1)")
+-    }
+-}
+-
+-test "source ranking, punctuation and long questions" {
+-    provide {Mac} {
+-        openArchive(":memory:")
+-        defer Mac.close()
+-        Mac.exec("INSERT INTO doc(hash,path,title,count) VALUES('x','a','Cobalt 2024',2),('y','b','Cobalt 2021',1)")
+-        Mac.exec("INSERT INTO page(id,num,body,mode,boxes) VALUES(1,1,'Paid 45.00 1,500', 'Text','[]'),(1,2,'Rent   paid March 2024 45.00','Text','[]'),(2,1,'RENT-paid 45.00','Text','[]')")
+-        assert scalar(selection("How much rent did Cobalt pay in 2024?","","",0))=="1"
+-        assert scalar("SELECT count(*) FROM page p WHERE ${whereText("rent paid")}")=="2"
+-        assert scalar("SELECT count(*) FROM page p WHERE ${whereText("~ent")}")=="2"
+-        assert scalar("SELECT count(*) FROM page p WHERE ${whereText("mar*")}")=="1"
+-        assert scalar("SELECT count(*) FROM page p WHERE ${whereText("145.00")}")=="0"
+-        assert scalar(selection("1.500","","",0))==""
+-        assert scalar(selection("1,500","","",0))=="1"
+-        assert scalar(selection("45.00","","",0))!=scalar(selection("45.00","","",1))
+-        assert scalar(selection("\" OR * NEAR(\"","","",0))==""
+-    }
+-}
+--- window.blood
++++ window.blood
+@@ -16,7 +16,7 @@
+     Mac.control(0,0,0,0,1140,700,0xffffff,"")
+     Mac.control(0,0,0,0,1140,66,ink,"")
+     Mac.control(-24,0,22,16,148,36,0xf3eac6,"Leafmark")
+-    Mac.control(4,10,286,19,412,30,0,"Find words, an amount or ask a question")
++    Mac.control(4,10,286,19,412,30,0,"Find text or an amount on a page")
+     Mac.control(2,11,706,16,83,34,green,"Search")
+     Mac.control(2,12,795,16,75,34,0x42685e,"Clear")
+     Mac.control(2,13,955,16,163,34,green,"Import PDF or folder…")
+@@ -58,10 +58,7 @@
+     let boxes=col(1)
+     Mac.finish()
+     if !loadOriginal(d.id) { Mac.set(22,"Missing original");return }
+-    let highlight=if question(d.query){std.text.join(terms(d.query),"\t")}else{d.query.replace("\"","").replace("*","").replace("~","")}
+-    let hits=Mac.preview(d.number,highlight,boxes)
+-    if hits<0 && recover()>0 {hits=Mac.preview(d.number,highlight,boxes)}
+-    if hits<0 {Mac.set(22,"Cannot display this page");return}
++    let hits=Mac.preview(d.number,d.query,boxes)
+     let note=if d.query.is_empty() {""} else {"  ·  $hits highlighted"}
+     Mac.set(22,"Page ${d.number} of ${d.total}  ·  $mode$note")
+     enabled(21,d.number>1)
+@@ -116,7 +113,7 @@
+     if n>0 {
+         Mac.set(18,"${d.offset+1} – ${d.offset+n}")
+         selectRow(mut d)
+-        Mac.set(33,"Best page per document first. Use ~ for a substring or * after a prefix.")
++        Mac.set(33,"Search page text above. Filter documents by name, source or tag on the left.")
+     } else {
+         for key in [25i32,26,27,29] { Mac.set(key,"") }
+         enabled(21,false)
+--- platform.m
++++ platform.m
+@@ -58,7 +58,6 @@
+     answer=s?@(s):@"";
+ }
+ void lm_blob(void){
+-    pdf=nil;
+     data=[NSData dataWithBytes:sqlite3_column_blob(stmt,0) length:sqlite3_column_bytes(stmt,0)];
+     lm_finish();
+ }
+@@ -100,9 +99,13 @@
+     for(int i=0;i<32;i++) [hex appendFormat:@"%02x",hash[i]];
+     answer=hex;
+ }
+-#include "pages.h"
++int lm_pdf(void){
++    pdf=[[PDFDocument alloc] initWithData:data];
++    return pdf.isLocked?-1:(int)pdf.pageCount;
++}
++void lm_page(int i){answer=[pdf pageAtIndex:i].string?:@"";}
++void lm_boxes(void){answer=boxes;}
+ void lm_ocr(int i){
+-    if(!pdf) pdf=[[PDFDocument alloc] initWithData:data];
+     answer=@"";boxes=@"[]";
+     PDFPage *pg=[pdf pageAtIndex:i];
+     NSRect r=[pg boundsForBox:kPDFDisplayBoxCropBox];
+--- window.h
++++ window.h
+@@ -129,7 +129,6 @@
+ }
+ void lm_set(int key,ARG(value)){
+     NSControl *c=controls[@(key)];c.stringValue=STR(value);c.toolTip=c.stringValue;
+-    if([c isKindOfClass:NSTextField.class] && c.currentEditor) c.currentEditor.string=STR(value);
+ }
+ void lm_get(int key){
+     NSControl *c=controls[@(key)];
+@@ -147,33 +146,26 @@
+     }
+ }
+ int lm_preview(int number,ARG(text),ARG(json)){
+-    PDFDocument *doc=pdf ?: [[PDFDocument alloc]initWithData:data];
+-    if(!doc.pageCount || number<1 || number>doc.pageCount)return -1;
++    PDFDocument *doc=[[PDFDocument alloc]initWithData:data];
+     PDFPage *pg=[doc pageAtIndex:number-1];
+     NSString *q=STR(text);
+     int hits=0;regions=[NSMutableArray array];
+     if(q.length && pg){
+-        NSString *body=pg.string ?: @"";
+-        NSArray *detected=jsonN>2?[NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:json length:jsonN] options:0 error:nil]:nil;
+-        NSRect box=[pg boundsForBox:kPDFDisplayBoxCropBox];
+-        for(NSString *term in [q componentsSeparatedByString:@"\t"]) {
+-            if(!term.length)continue;
+-            NSMutableArray *pieces=[NSMutableArray array];
+-            for(NSString *part in [term componentsSeparatedByCharactersInSet:NSCharacterSet.alphanumericCharacterSet.invertedSet]){
+-                if(part.length)[pieces addObject:[NSRegularExpression escapedPatternForString:part]];
++        NSString *body=pg.string;
++        NSRange area=NSMakeRange(0,body.length);
++        while(area.length){
++            NSRange m=[body rangeOfString:q options:NSCaseInsensitiveSearch range:area];
++            if(m.location==NSNotFound)break;
++            PDFSelection *sel=[pg selectionForRange:m];
++            for(PDFSelection *line in sel.selectionsByLine){
++                [regions addObject:[NSValue valueWithRect:[line boundsForPage:pg]]];hits++;
+             }
+-            NSString *pattern=pieces.count>1?[pieces componentsJoinedByString:@"[^\\p{L}\\p{N}]+"]:[NSRegularExpression escapedPatternForString:term];
+-            if(pieces.count>1 && [pattern.lowercaseString hasSuffix:@"s"]){
+-                pattern=[[pattern substringToIndex:pattern.length-1] stringByAppendingString:@"['’]?s"];
+-            }
+-            NSRegularExpression *re=[NSRegularExpression regularExpressionWithPattern:pattern options:NSRegularExpressionCaseInsensitive error:nil];
+-            for(NSTextCheckingResult *match in [re matchesInString:body options:0 range:NSMakeRange(0,body.length)]){
+-                PDFSelection *sel=[pg selectionForRange:match.range];
+-                for(PDFSelection *line in sel.selectionsByLine){
+-                    [regions addObject:[NSValue valueWithRect:[line boundsForPage:pg]]];hits++;
+-                }
+-            }
+-            for(NSArray *b in detected)if([re firstMatchInString:b[0] options:0 range:NSMakeRange(0,[b[0] length])]){
++            area=NSMakeRange(NSMaxRange(m),body.length-NSMaxRange(m));
++        }
++        if(jsonN>2){
++            NSArray *detected=[NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:json length:jsonN] options:0 error:nil];
++            NSRect box=[pg boundsForBox:kPDFDisplayBoxCropBox];
++            for(NSArray *b in detected)if([b[0] rangeOfString:q options:NSCaseInsensitiveSearch].location!=NSNotFound){
+                 NSRect r=NSMakeRect(box.origin.x+[b[1] doubleValue]*box.size.width,box.origin.y+[b[2] doubleValue]*box.size.height,[b[3] doubleValue]*box.size.width,[b[4] doubleValue]*box.size.height);
+                 [regions addObject:[NSValue valueWithRect:r]];hits++;
+             }
+@@ -186,7 +178,6 @@
+ }
+ void lm_show(void){[window makeKeyAndOrderFront:nil];[NSApp activateIgnoringOtherApps:YES];}
+ int lm_event(void){
+-    if(eventId){int pending=(int)eventId;eventId=0;return pending;}
+     @autoreleasepool{
+         NSEvent *e=[NSApp nextEventMatchingMask:NSEventMaskAny untilDate:[NSDate dateWithTimeIntervalSinceNow:.2] inMode:NSDefaultRunLoopMode dequeue:YES];
+         if(e)[NSApp sendEvent:e];

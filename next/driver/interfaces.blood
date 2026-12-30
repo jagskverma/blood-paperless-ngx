@@ -1,0 +1,36 @@
+namespace archivebench
+fn interfaces() needs {std.sys.Fs,std.sys.Stdio} fails {std.sys.IoError,std.Malformed} {
+    log("name,ready_ns,steady_kib,peak_kib,steady_chromium_kib,wrapper_kib")?
+    for i in 1..=3 {
+        for ui in ["ui","browser"] {
+            let base="evidence/invoices/$ui$i"
+            let ready:u64=0
+            for line in std.sys.Fs.read_text("$base.log")?.lines() {
+                if line.starts_with("usable_ns "){ready=n(line.split(" ")[1])}
+            }
+            assert ready>0
+            let rss=Vec.new<u64>()
+            let chrome=Vec.new<u64>()
+            let other=Vec.new<u64>()
+            let peak:u64=0
+            for line in std.sys.Fs.read_text("$base.csv")?.lines() {
+                if line.is_empty() || line.starts_with("ns,"){continue}
+                let c=line.trim().split(",")
+                let t=n(c[0])
+                let driver=n(c[9])
+                let app=n(c[1])-driver
+                if app>peak{peak=app}
+                if t>=ready+2500000000 && t<ready+6500000000 {
+                    rss.push(app)
+                    chrome.push(n(c[8]))
+                    other.push(driver)
+                }
+            }
+            assert rss.len()>5
+            rss.sort()
+            chrome.sort()
+            other.sort()
+            log("$ui$i,$ready,${percentile(rss,50)},$peak,${percentile(chrome,50)},${percentile(other,50)}")?
+        }
+    }
+}

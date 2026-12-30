@@ -1,0 +1,8 @@
+id	title	ngx	leaf	plural	prefix
+73	MGMRESORTS_2023_8K_dated-2023-09-12.pdf	1	0	1	1
+134	MCDONALDS_2023Q2_EARNINGS.pdf	1	0	1	1
+226	MCDONALDS_2023Q1_EARNINGS.pdf	1	0	1	1
+246	LOCKHEEDMARTIN_2023Q2_10Q.pdf	1	0	1	1
+309	INTEL_2023_8K_dated-2023-08-16.pdf	0	1	0	1
+sum(ngx)	sum(leaf)	sum(plural)	sum(prefix)	sum(ngx!=leaf)	sum(ngx!=prefix)
+336	333	297	337	5	1

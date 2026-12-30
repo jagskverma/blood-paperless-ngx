@@ -1,0 +1,43 @@
+{
+ "all": {
+  "n": 29,
+  "median_ms": 7.1,
+  "p95_ms": 8.8,
+  "p99_ms": 10.2,
+  "max_ms": 10.2,
+  "errors": 0,
+  "error_rate": 0.0
+ },
+ "by_endpoint": {
+  "probe/list": {
+   "n": 15,
+   "median_ms": 6.9,
+   "p95_ms": 8.8,
+   "p99_ms": 8.8,
+   "max_ms": 8.8,
+   "errors": 0,
+   "error_rate": 0.0
+  },
+  "probe/search": {
+   "n": 14,
+   "median_ms": 7.1,
+   "p95_ms": 10.2,
+   "p99_ms": 10.2,
+   "max_ms": 10.2,
+   "errors": 0,
+   "error_rate": 0.0
+  }
+ },
+ "status_codes": {
+  "200": 29
+ },
+ "reads": {
+  "n": 29,
+  "median_ms": 7.1,
+  "p95_ms": 8.8,
+  "p99_ms": 10.2,
+  "max_ms": 10.2,
+  "errors": 0,
+  "error_rate": 0.0
+ }
+}

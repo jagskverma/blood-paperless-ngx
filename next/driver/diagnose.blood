@@ -1,0 +1,50 @@
+namespace archivebench
+
+// Untimed miss classification, using the shipping search commands with and
+// without an exact file name filter. Leave the benchmark results unchanged.
+fn diagnose() needs {std.sys.Fs,std.sys.Process,std.sys.Stdio} fails {std.sys.IoError,std.sys.Nonzero,std.Malformed} {
+    let byName=targets()?
+    let names=Map.new<str,str>()
+    for row in std.sys.Fs.read_text("evidence/finance-leaf-index.tsv")?.lines(){
+        if row.is_empty(){continue}
+        let c=row.split("\t")
+        names.insert(c[1].clone(),c[4].clone())
+    }
+    log("set,index,type,ngx_hit,matching_docs,source_matches,cited_page_in_first_101")?
+    for group in ["full","blind"] {
+        let prefix=if group=="full" {""}else{"blind/"}
+        let path=if prefix.is_empty(){".lab/probes.tsv"}else{".lab/blind/.lab/probes.tsv"}
+        let lines=std.sys.Fs.read_text(path)?.lines()
+        for row in std.sys.Fs.read_text("evidence/${prefix}scores.csv")?.lines(){
+            if !row.starts_with("1,"){continue}
+            let c=row.split(",")
+            if c[7]!="0" || c[2]=="question" {continue}
+            let digest=byName.get(c[4]) ?? ""
+            let filename=names.get(digest) ?? ""
+            assert !filename.is_empty()
+            let term=lines[n(c[1])].split("\t")[4].clone()
+            let count=std.sys.command("../Leafmark")
+            count.args.push(".lab/finance.sqlite")
+            count.args.push("count")
+            count.args.push(term.clone())
+            let total=std.sys.Process.run(count)?.stdout.split(" ")[0].clone()
+            let find=std.sys.command("../Leafmark")
+            find.args.push(".lab/finance.sqlite")
+            find.args.push("search")
+            find.args.push(term.clone())
+            find.args.push(filename.clone())
+            let hits=std.sys.Process.run(find)?.stdout
+            let found=false
+            let page=false
+            for line in hits.lines(){
+                if line.is_empty(){continue}
+                let cols=line.split("\t")
+                if cols[2]!=filename{continue}
+                found=true
+                if c[5].split("|").contains(cols[1]){page=true}
+            }
+            let upstream=c[6]!="0"
+            log("$group,${c[1]},${c[2]},$upstream,$total,$found,$page")?
+        }
+    }
+}

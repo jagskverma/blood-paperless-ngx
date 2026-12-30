@@ -1,0 +1,18 @@
+Unsupported type	/workspace/paperless-ngx/.lab/verify.wkN3is/skip.csv
+Duplicate	/workspace/paperless-ngx/.lab/verify.wkN3is/copy.PDF
+CoreGraphics PDF has logged an error. Set environment variable "CG_PDF_VERBOSE" to learn more.
+Invalid PDF	/workspace/paperless-ngx/.lab/verify.wkN3is/bad.pdf
+Added 1 · Duplicates 1 · Skipped 2
+1 documents
+1 documents
+1 documents
+original bytes identical
+CoreGraphics PDF has logged an error. Set environment variable "CG_PDF_VERBOSE" to learn more.
+2 documents
+Indexed 2 pages · 0 without text
+2 documents
+2 documents
+changed source, reindex, restart and rebuild verified
+interrupted after 32 committed
+100 documents
+crash, retry, search and integrity verified

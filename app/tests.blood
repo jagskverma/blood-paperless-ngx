@@ -1,0 +1,203 @@
+namespace leaf
+
+test "escaping and short literal lookup" {
+    assert quote("Tom's")=="'Tom''s'"
+    assert whereText("北").contains("instr")
+    assert whereText("12.34").contains("MATCH")
+    assert basename("/one/two/example.pdf")=="example.pdf"
+}
+test "page provenance, identity, metadata, recovery and updates" {
+    provide {Mac} {
+        openArchive(":memory:")
+        defer Mac.close()
+        let source="../.lab/set/b0/invoice-1.pdf"
+        assert ingestFile(source,false)=="Added"
+        assert ingestFile(source,false)=="Duplicate"
+        assert ingestFile("../.lab/duplicates/copy-1.pdf",false)=="Duplicate"
+        assert ingestFile("../.lab/set/b1/invoice-1.pdf",false)=="Added"
+        assert scalar("SELECT count(*) FROM doc")=="2"
+        assert scalar("SELECT count(*) FROM origin")=="3"
+        assert scalar("SELECT count(*) FROM page")=="4"
+        assert scalar("SELECT num FROM page p WHERE ${whereText("10037.83")}")=="2"
+        assert issueCounts().contains("Recovered 0 · Skipped 0")
+        assert scalar(selection("10037.83","","",0))=="1"
+        edit(1,"Test's","A's","Paid, legal")
+        assert scalar(selection("10037.83","A's","LEGAL",0))=="1"
+        assert scalar(selection("10037.83","","leg",0))==""
+        assert scalar(selection("' OR 1=1 --","","",0))==""
+        assert scalar(selection("\"","","",0))==""
+        Mac.exec("BEGIN; DELETE FROM page WHERE id=1; ROLLBACK")
+        assert scalar(selection("10037.83","","",0))=="1"
+        assert reindex(1,false).contains("2 pages")
+        assert scalar(selection("10037.83","A's","paid",0))=="1"
+        assert ingestFile("file.txt",true)=="Unsupported type"
+        assert ingestFile("missing.pdf",false).contains("unreadable")
+        assert scalar("PRAGMA integrity_check")=="ok"
+    }
+}
+
+fn click(mut d:Desk,db:str,key:i32) needs {Mac} {
+    Mac.press(key)
+    loop {
+        let event=Mac.event()
+        dispatch(mut d,db,event)
+        if event==key {break}
+    }
+}
+
+test "AppKit import, amount, highlight, tags, filters and export" {
+    provide {Mac,std.sys.Host} {
+        let scratch=std.r#test.TempDir.with_prefix("leafmark")?
+        defer std.r#test.TempDir.close_quiet(move scratch)
+        let root=scratch.path()
+        std.sys.Fs.make_dir_all("$root/source")?
+        for n in 0u64..5 {
+            let name="invoice-$n.pdf"
+            std.sys.Fs.write("$root/source/$name",std.sys.Fs.read("../.lab/delta/$name")?)?
+        }
+        let snapshot=std.sys.Env.var("LEAF_UI_TEST") ?? root.clone()
+        let db="$root/archive.sqlite"
+        openArchive(db)
+        defer Mac.close()
+        layout()
+        let d=Desk{}
+        refresh(mut d,0)
+        Mac.show()
+        Mac.inject("$root/source")
+        click(mut d,db,13)
+        assert d.importing
+        loop {
+            dispatch(mut d,db,Mac.event())
+            if !d.importing {break}
+        }
+        assert field(32)=="1"
+        Mac.set(10,"380037.93")
+        click(mut d,db,11)
+        assert d.query=="380037.93"
+        assert d.pages.len()==1 && d.pages[0]=="2"
+        assert d.id>0 && d.number==2 && field(22).contains("1 highlighted")
+        Mac.set(26,"Field & Co.")
+        Mac.set(27,"invoice, review")
+        click(mut d,db,28)
+        assert field(26)=="Field & Co."
+        assert Mac.capture("$snapshot/window.png")==1
+        Mac.set(15,"wrong tag")
+        click(mut d,db,11)
+        assert d.id==0
+        Mac.set(15,"review")
+        click(mut d,db,11)
+        assert d.number==2 && d.id>0
+        Mac.inject("$root/original.pdf")
+        click(mut d,db,30)
+        assert std.sys.Fs.read("$root/original.pdf")? == std.sys.Fs.read("$root/source/invoice-1.pdf")?
+        click(mut d,db,21)
+        assert d.number==1
+        click(mut d,db,23)
+        assert d.number==2
+        let original=std.sys.Fs.read_text("../.lab/set/b0/invoice-1.pdf")?
+        let tail="${original.split("xref")[0]}xref\n0 8\n00000"
+        std.sys.write_text("$root/short.pdf",tail)?
+        assert ingestFile("$root/short.pdf",false).starts_with("Added")
+        Mac.set(15,"")
+        Mac.set(10,"10037.83")
+        click(mut d,db,11)
+        assert d.number==2 && field(22).contains("1 highlighted")
+        click(mut d,db,31)
+        assert d.number==2 && field(22).contains("1 highlighted")
+        Mac.inject("$root/raw.pdf")
+        click(mut d,db,30)
+        assert std.sys.Fs.read_text("$root/raw.pdf")?==tail
+    }
+}
+
+test "partial xref recovery keeps original and supports reindex" {
+    provide {Mac,std.sys.Host} {
+        let scratch=std.r#test.TempDir.with_prefix("leafmark-recovery")?
+        defer std.r#test.TempDir.close_quiet(move scratch)
+        let dir=scratch.path()
+        let complete=std.sys.Fs.read_text("../.lab/set/b0/invoice-1.pdf")?
+        let truncated="${complete.split("xref")[0]}xref\n0 8\n00000"
+        std.sys.write_text("$dir/partial.pdf",truncated)?
+        std.sys.write_text("$dir/broken.pdf","%PDF-1.4\n1 0 obj\n/Type /Catalog\nxref\n0 3\n")?
+        openArchive("$dir/store.sqlite")
+        defer Mac.close()
+        assert ingestFile("$dir/broken.pdf",false)=="Invalid PDF"
+        assert ingestFile("$dir/partial.pdf",false).starts_with("Added")
+        assert issueCounts().contains("Recovered 1 · Skipped 1")
+        assert scalar(selection("10037.83","","",0))=="1"
+        assert reindex(1,false).contains("2 pages")
+        assert loadOriginal(1)
+        assert Mac.write("$dir/export.pdf")==1
+        assert std.sys.Fs.read_text("$dir/export.pdf")?==truncated
+        assert scalar("SELECT count(*) FROM original")=="1"
+        assert scalar("PRAGMA integrity_check")=="ok"
+    }
+}
+
+test "queued duplicates, mixed inputs, rollover and restart" {
+    provide {Mac,std.sys.Host} {
+        let tmp=std.r#test.TempDir.with_prefix("leafmark-queue")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root=tmp.path()
+        std.sys.Fs.make_dir_all("$root/in")?
+        for i in 0u64..257 {
+            std.sys.Fs.write("$root/in/copy-$i.pdf",std.sys.Fs.read("../.lab/set/b0/invoice-${i%83}.pdf")?)?
+        }
+        std.sys.write_text("$root/in/nope.txt","unsupported")?
+        std.sys.write_text("$root/in/empty.pdf","")?
+        openArchive("$root/archive.sqlite")
+        ingest("$root/in",false)?
+        Mac.close()
+        openArchive("$root/archive.sqlite")
+        defer Mac.close()
+        assert scalar("SELECT count(*) FROM doc")=="83"
+        assert scalar("SELECT count(*) FROM origin")=="257"
+        assert scalar("SELECT count(*) FROM warning")=="2"
+        assert scalar("SELECT count(*) FROM pending")=="0"
+        assert scalar("SELECT count(*) FROM page")=="166"
+        for i in 1u64..=83 {
+            let src=scalar("SELECT path FROM doc WHERE id=$i")
+            assert loadOriginal(i)
+            assert Mac.write("$root/verify-$i.pdf")==1
+            assert std.sys.Fs.read("$root/verify-$i.pdf")?==std.sys.Fs.read(src)?
+        }
+        assert scalar("SELECT count(*) FROM page p WHERE ${whereText("10037.83")}")=="1"
+        assert scalar("SELECT count(*) FROM page p WHERE ${whereText("neverexists735")}")=="0"
+        Mac.exec("INSERT INTO idx(idx,rank) VALUES('integrity-check',1)")
+    }
+}
+
+test "source ranking, punctuation and long questions" {
+    provide {Mac} {
+        openArchive(":memory:")
+        defer Mac.close()
+        Mac.exec("INSERT INTO doc(hash,path,title,count) VALUES('x','a','Cobalt 2024',2),('y','b','Cobalt 2021',1)")
+        Mac.exec("INSERT INTO page(id,num,body,mode,boxes) VALUES(1,1,'Paid 45.00 1,500', 'Text','[]'),(1,2,'Rent   paid March 2024 45.00','Text','[]'),(2,1,'RENT-paid 45.00','Text','[]')")
+        assert scalar(selection("How much rent did Cobalt pay in 2024?","","",0))=="1"
+        assert scalar("SELECT count(*) FROM page p WHERE ${whereText("rent paid")}")=="2"
+        assert scalar("SELECT count(*) FROM page p WHERE ${whereText("~ent")}")=="2"
+        assert scalar("SELECT count(*) FROM page p WHERE ${whereText("mar*")}")=="1"
+        assert scalar("SELECT count(*) FROM page p WHERE ${whereText("145.00")}")=="0"
+        assert scalar(selection("1.500","","",0))==""
+        assert scalar(selection("1,500","","",0))=="1"
+        assert scalar(selection("45.00","","",0))!=scalar(selection("45.00","","",1))
+        assert scalar(selection("\" OR * NEAR(\"","","",0))==""
+    }
+}
+
+test "amount boundaries, question grouping and filters" {
+    provide {Mac} {
+        openArchive(":memory:")
+        defer Mac.close()
+        Mac.exec("INSERT INTO doc(hash,path,title,count,tags) VALUES('x','a','Rent 2024',2,'office'),('y','b','Rent 2023',1,'home')")
+        Mac.exec("INSERT INTO page(id,num,body,mode,boxes) VALUES(1,1,'Rent 1,500,000 and 31,500 or 1,500.40','Text','[]'),(1,2,'Rent 1.500','Text','[]'),(2,1,'Rent $1,500.','Text','[]')")
+        assert scalar(selection("1,500","","",0))=="2"
+        assert scalar(selection("1,500","","",1))==""
+        assert scalar(selection("500.40","","",0))==""
+        assert scalar("SELECT count(*) FROM page p WHERE ${whereText("1,500")}")=="1"
+        assert scalar("SELECT amount_count('1.23, 1.23. And 1.234','1.23')")=="2"
+        assert scalar(selection("Rent?","","",2))==""
+        assert scalar(selection("Rent?","2023","",0))=="2"
+        assert scalar(selection("Rent?","","office",0))=="1"
+    }
+}

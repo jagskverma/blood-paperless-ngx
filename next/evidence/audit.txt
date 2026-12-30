@@ -1,0 +1,68 @@
+Tue Dec 29 20:22:33 UTC 2026
+../Leafmark: Mach-O 64-bit executable arm64
+a97e0af1c0dd0af792e2c91196ea5d6646502dfe6b9a655ac4798b1c36e0178d  ../Leafmark
+run: Mach-O 64-bit executable arm64
+8f2503b0c7d23e90f55638c3863da0ef92636a6b3764d19faaec580f2d303dc6  run
+bench/run: Mach-O 64-bit executable arm64
+348c74759c23334e6e0286215fe942d1fd11d65050c9a06dfc216b35066ebf80  bench/run
+../Leafmark:
+	/usr/lib/libsqlite3.dylib (compatibility version 9.0.0, current version 382.0.0)
+	/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation (compatibility version 300.0.0, current version 5026.5.4)
+	/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit (compatibility version 45.0.0, current version 2685.60.104)
+	/System/Library/Frameworks/PDFKit.framework/Versions/A/PDFKit (compatibility version 1.0.0, current version 1451.5.3)
+	/System/Library/Frameworks/Vision.framework/Versions/A/Vision (compatibility version 1.0.0, current version 9.5.4)
+	/System/Library/Frameworks/QuartzCore.framework/Versions/A/QuartzCore (compatibility version 1.2.0, current version 1195.14.4)
+	/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1356.0.0)
+	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation (compatibility version 150.0.0, current version 5026.5.4)
+	/usr/lib/libobjc.A.dylib (compatibility version 1.0.0, current version 228.0.0)
+Blood service symbols
+      44 .lab/required
+      41 .lab/exports
+      85 total
+lm_capture
+lm_inject
+lm_press
+Product digests against final build
+../Leafmark: OK
+../app/archive.blood: OK
+../app/main.blood: OK
+../app/package.blood: OK
+../app/recovery.blood: OK
+../app/search.blood: OK
+../app/tests.blood: OK
+../app/window.blood: OK
+../app/platform.m: OK
+../app/pages.h: OK
+../app/window.h: OK
+607a5a9ba48d24b8aca5beef0ce4ef60f388d10f298fcee7e5839eade76e0e2c  .lab/ref.tgz
+16a613d8c1d48ab71cb5cb08aed643d16c1c055867c0bd5c00499b90fe277d44  .lab/official.tar.xz
+e7700be6ece29f855de95e2053d1e152bd99671299e97c489eb46592fd530bea  .lab/financebench.tgz
+d67948c6199e9fa04b7fe1ffc190e89a9d401a3c92a091f17a406c5306459f03  .lab/paperrust.tgz
+d55f51fc495b09a3b0ae1f39d5968a4c7550822f4528cba646b20324c67566e7  .lab/invoices/.lab/truth.csv
+937c422dd3890dd0c81cd62c2fa9d4299f4b518dc4b8c1eba386b0c0e78f9c0e  bench/corpus.blood
+cbfbae41ae865385f7db1c0da9f103516a558e5355811002f090c88893d6c5f2  bench/main.blood
+cd66091834837ec622e13cb55ccbf79c0de10ef2db16385ce16dc63fe0eede53  bench/package.blood
+9cf545b7266f42a46acff6cdabcf6be530f1a34310938dd61cbfdfefe4144d90  bench/query.blood
+aa0a36a95a3c8908283ef42129234988aad4bf75bf473a15c18bd3be1b0893a4  bench/report.blood
+b511c627c1d8986b8fe138bcd1b8a3315f6935c9577f040f3853eeab49778715  driver/independent.blood
+214879c135417cc3aab0c3a5337b2270e5c4233f10d922813b90c2ae38c01ee9  driver/interfaces.blood
+e8e9b4ae5c4e4dfe517fa8dbbed1fb606193c847df6ef3dcfb89239b1e1118d6  driver/main.blood
+28539311df0afeaebdb03d2d650b2682f43952fefcff3555eb522f6756e2cdb1  driver/package.blood
+ab672bdc590386a3f7cfa610492648bf409d254648d5bf9d8ab0c443f3351bbc  driver/prompts.blood
+225f1695bb6f32fe144addefb52b936e716792b58ee168dfd97f810288019382  driver/report.blood
+f6e3a84808d33b3420ce97878bc3b4a35a11e7a8034e228c7233897bf4465401  driver/resources.blood
+     201 ../app/archive.blood
+      98 ../app/main.blood
+      13 ../app/package.blood
+      72 ../app/recovery.blood
+     120 ../app/search.blood
+     203 ../app/tests.blood
+     214 ../app/window.blood
+     146 ../app/platform.m
+      92 ../app/pages.h
+     228 ../app/window.h
+    1387 total
+Loopback hosts
+start broker redis-server --port 18639 --bind 127.0.0.1 --dir "$T" --save ""
+start api granian --interface asginl --ws --loop uvloop --host 127.0.0.1 --port 18640 paperless.asgi:application
+HTTPServer(('127.0.0.1',18641),Local).serve_forever()

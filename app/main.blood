@@ -1,0 +1,98 @@
+namespace leaf
+extern service Mac {
+    fn pool(start:i32) = "lm_pool"
+    fn copy(mut buf:[u8])->u64 = "lm_copy"
+    fn open(path:[u8]) = "lm_open"
+    fn close() = "lm_close"
+    fn exec(q:[u8]) = "lm_exec"
+    fn query(q:[u8]) = "lm_query"
+    fn step()->i32 = "lm_step"
+    fn finish() = "lm_finish"
+    fn column(i:i32) = "lm_column"
+    fn blob() = "lm_blob"
+    fn write(path:[u8])->i32 = "lm_write"
+    fn list(path:[u8]) = "lm_list"
+    fn next() = "lm_next"
+    fn hash(path:[u8]) = "lm_hash"
+    fn pdf()->i32 = "lm_pdf"
+    fn page(i:i32) = "lm_page"
+    fn ocr(i:i32) = "lm_ocr"
+    fn submit(slot:i32) = "lm_submit"
+    fn take(slot:i32)->i32 = "lm_take"
+    fn releaseDoc() = "lm_release_doc"
+    fn size()->u64 = "lm_size"
+    fn blank()->i32 = "lm_blank"
+    fn bytes(mut buf:[u8]) = "lm_bytes"
+    fn recover(prefix:u64,suffix:[u8])->i32 = "lm_recover"
+    fn insertPage(number:i32,mode:[u8],ocr:i32) = "lm_insert_page"
+    fn window(w:i32,h:i32,name:[u8]) = "lm_window"
+    fn control(kind:i32,key:i32,x:i32,y:i32,w:i32,h:i32,rgb:i32,title:[u8]) = "lm_control"
+    fn set(key:i32,value:[u8]) = "lm_set"
+    fn get(key:i32) = "lm_get"
+    fn enable(key:i32,value:i32) = "lm_enable"
+    fn clear() = "lm_clear"
+    fn add(title:[u8],sub:[u8],path:[u8]) = "lm_add"
+    fn selected()->i32 = "lm_selected"
+    fn select(i:i32) = "lm_select"
+    fn preview(n:i32,text:[u8],boxes:[u8])->i32 = "lm_preview"
+    fn show() = "lm_show"
+    fn event()->i32 = "lm_event"
+    fn pick(kind:i32,name:[u8]) = "lm_pick"
+    fn start(db:[u8],path:[u8],ocr:i32)->i32 = "lm_start"
+    fn status()->i32 = "lm_status"
+    fn notice(title:[u8],detail:[u8]) = "lm_notice"
+    fn inject(path:[u8]) = "lm_inject"
+    fn press(key:i32) = "lm_press"
+    fn capture(path:[u8])->i32 = "lm_capture"
+}
+fn readback()->str needs {Mac} {
+    let scratch = Vec.new<u8>()
+    let b = Vec.filled<u8>(Mac.copy(mut scratch.items.slice_mut(0,0)),0)
+    let n = Mac.copy(mut b.items.slice_mut(0,b.len()))
+    assert n == b.len()
+    std.text.from_utf8(b) ?? ""
+}
+
+fn argument(a:Vec<str>,index:u64)->str {
+    if index<a.len() {a[index].clone()}else{""}
+}
+pub fn main() fails {std.sys.IoError,std.Malformed} {
+    provide {Mac, std.sys.Host} {
+        let a=std.os.args()
+        let db=if a.is_empty() {"Leafmark.sqlite"}else{a[0].clone()}
+        let action=argument(a,1)
+        let path=argument(a,2)
+        let id=std.num.parse_u64(path) ?? 0
+        openArchive(db)
+        defer Mac.close()
+        if action.is_empty() || action=="ui" {runUI(db)?;return}
+        if action=="import" && !path.is_empty() { ingest(path,!a.contains("--digital"))? }
+        else if action=="search" { find(path,argument(a,3),argument(a,4))?;return }
+        else if action=="count" && !path.is_empty() {
+            std.sys.Stdio.write_out("${scalar("SELECT count(DISTINCT id) FROM page p WHERE ${whereText(path)}")} documents\n")?
+            return
+        }
+        else if action=="batch" {
+            let input=std.sys.Fs.read_text(path)?
+            for q in input.lines() {
+                if !q.trim().is_empty() {
+                    Mac.pool(1)
+                    let t=std.perf.now_ns()
+                    let hit=scalar("SELECT p.num||char(9)||d.path FROM page p JOIN doc d USING(id) WHERE ${whereText(q)} ORDER BY d.id DESC,p.num LIMIT 1")
+                    let dt=std.perf.now_ns()-t
+                    std.sys.Stdio.write_out("$q\t$dt\t$hit\n")?
+                    Mac.pool(0)
+                }
+            }
+            return
+        }
+        else if action=="index" && id>0 {std.sys.Stdio.write_out("${reindex(id,!a.contains("--digital"))}\n")?}
+        else if action=="edit" && id>0 && a.len()==6 {edit(id,a[3],a[4],a[5])}
+        else if action=="export" && id>0 && a.len()==4 {
+            if !loadOriginal(id) || Mac.write(a[3])!=1 {std.sys.Stdio.eprintln("Cannot export. Check ID and use a new destination.");fail std.Malformed {at:4}}
+        }
+        else if action=="rebuild" { Mac.exec("INSERT INTO idx(idx) VALUES('rebuild')") }
+        else if action!="count" {std.sys.Stdio.eprintln("Usage: Leafmark DATABASE [ui | import PATH [--digital] | search QUERY [METADATA [TAG]] | edit ID TITLE PARTY TAGS | export ID FILE | index ID | rebuild | count [QUERY] | batch FILE]");fail std.Malformed {at:1}}
+        std.sys.Stdio.write_out("${scalar("SELECT count(*) FROM doc")} documents\n")?
+    }
+}

@@ -1,0 +1,10 @@
+84|12013|84
+No text|65|0
+Text|11948|39901136
+0
+0
+84|165527662|84
+95338496
+ok
+311360	/workspace/paperless-ngx/real/.lab/repeat3/.lab/finance.sqlite
+Complete, unique input digests

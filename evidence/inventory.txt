@@ -1,0 +1,45 @@
+Tue Dec 29 18:57:57 UTC 2026
+Darwin 27.2.0 arm64
+ProductName:		macOS
+ProductVersion:		27.2.1
+BuildVersion:		26B131
+hw.memsize: 25769803776
+hw.ncpu: 10
+machdep.cpu.brand_string: Apple M5
+blood 0.0.25 (store vintage #e480e909)
+50913458f1b8177e8a094bb49efec55f5c7d13c6fedd06feef828207a2eba1c6  /opt/blood/blood
+dc0cebb4f8a8affca3918604d8434b4f00d003181da294da37f0ef0226e16943  Leafmark
+607a5a9ba48d24b8aca5beef0ce4ef60f388d10f298fcee7e5839eade76e0e2c  .lab/ref.tgz
+16a613d8c1d48ab71cb5cb08aed643d16c1c055867c0bd5c00499b90fe277d44  .lab/official.tar.xz
+d55f51fc495b09a3b0ae1f39d5968a4c7550822f4528cba646b20324c67566e7  .lab/truth.csv
+binaries
+Leafmark:
+	/usr/lib/libsqlite3.dylib (compatibility version 9.0.0, current version 382.0.0)
+	/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation (compatibility version 300.0.0, current version 5026.5.4)
+	/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit (compatibility version 45.0.0, current version 2685.60.104)
+	/System/Library/Frameworks/PDFKit.framework/Versions/A/PDFKit (compatibility version 1.0.0, current version 1451.5.3)
+	/System/Library/Frameworks/Vision.framework/Versions/A/Vision (compatibility version 1.0.0, current version 9.5.4)
+	/System/Library/Frameworks/QuartzCore.framework/Versions/A/QuartzCore (compatibility version 1.2.0, current version 1195.14.4)
+	/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1356.0.0)
+	/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation (compatibility version 150.0.0, current version 5026.5.4)
+	/usr/lib/libobjc.A.dylib (compatibility version 1.0.0, current version 228.0.0)
+Python 3.13.12
+uv 0.11.3 (45da18ac3 2026-04-01 aarch64-apple-darwin)
+Redis server v=8.12.2 sha=00000000:1 malloc=libc bits=64 build=129a83ea2ae7b9a0
+3.54.0 2026-04-09 12:25:13 8fa8248e303219400c646a885e36dfc52eae33d83f4412e3f369b2be5373aapl (64-bit)
+tesseract 5.5.2
+pdftotext version 26.12.0
+Copyright 2005-2026 The Poppler Developers - http://poppler.freedesktop.org
+Copyright 1996-2011, 2022 Glyph & Cog, LLC
+10.08.0
+disk allocated KiB
+356	Leafmark
+953472	.lab/release
+357564	.lab/tools
+1270500	/workspace/paperless-ngx/.lab/paperless-ngx-3.6.3/.venv
+1444	.lab/empty.sqlite3
+40000	.lab/set
+Logical bytes originals
+15639339
+load
+ 0:27  up 8 days,  7:30, 1 user, load averages: 5.44 4.59 5.76

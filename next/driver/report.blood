@@ -1,0 +1,129 @@
+namespace archivebench
+
+@derive(Copy)
+struct Scored {
+    rank:u64=0
+    correctPage:bool=false
+    ns:u64=0
+    failed:bool=false
+    empty:bool=false
+}
+fn n(s:str)->u64 {std.num.parse_u64(s) ?? 0}
+fn indexFor(engine:str)->Map<str,str> needs {std.sys.Fs} fails {std.sys.IoError,std.Malformed} {
+    let m=Map.new<str,str>()
+    for row in std.sys.Fs.read_text("evidence/finance-$engine-index.tsv")?.lines(){
+        if row.is_empty(){continue}
+        let f=row.split("\t")
+        m.insert(f[0].clone(),f[1].clone())
+    }
+    assert m.len()>0 && m.len()<=363
+    m
+}
+fn targets()->Map<str,str> needs {std.sys.Fs} fails {std.sys.IoError,std.Malformed} {
+    let m=Map.new<str,str>()
+    for row in std.sys.Fs.read_text("evidence/filings.sha256")?.lines(){
+        if row.is_empty(){continue}
+        let f=row.split("  financebench/pdfs/")
+        m.insert(f[1].replace(".pdf",""),f[0].clone())
+    }
+    assert m.len()==368
+    m
+}
+fn score(row:str,truth:str,pages:str,ids:Map<str,str>)->Scored {
+    let f=row.split("\t")
+    let r=Scored{ns:n(f[1]),failed:f[2]!="200",empty:f[3]=="-"}
+    if r.empty || r.failed {return r}
+    let hits=f[3].split(",")
+    let hitPages=f[4].split(",")
+    assert hits.len()<=5
+    for i in 0..hits.len(){
+        let id=ids.get(hits[i]) ?? ""
+        assert !id.is_empty()
+        if id==truth {
+            r.rank=i+1
+            r.correctPage=i<hitPages.len() && pages.split(",").contains(hitPages[i])
+        }
+    }
+    r
+}
+fn percentile(v:Vec<u64>,pc:u64)->u64 {
+    if v.is_empty(){return 0}
+    v[(v.len()*pc+99)/100-1]
+}
+struct Stats {
+    top:u64=0, any:u64=0, pages:u64=0, empty:u64=0, errors:u64=0
+    times:Vec<u64> = [], paired:Vec<u64> = []
+}
+fn include(mut s:Stats,r:Scored,paired:bool){
+    if r.failed {s.errors+=1}
+    else {
+        if r.empty {s.empty+=1}
+        if r.rank==1 {s.top+=1}
+        if r.rank>0 {s.any+=1}
+        if r.correctPage {s.pages+=1}
+        s.times.push(r.ns)
+        if paired {s.paired.push(r.ns)}
+    }
+}
+fn summary(mut s:Stats,key:str) needs {std.sys.Stdio} fails {std.sys.IoError}{
+    s.times.sort()
+    s.paired.sort()
+    log("$key,${s.times.len()+s.errors},${s.errors},${s.empty},${s.top},${s.any},${s.pages},${percentile(s.times,50)},${percentile(s.times,95)},${s.paired.len()},${percentile(s.paired,50)},${percentile(s.paired,95)}")?
+}
+fn report(trials:u64) needs {std.sys.Fs,std.sys.Stdio} fails {std.sys.IoError,std.Malformed} {
+    let probes=std.sys.Fs.read_text("evidence/truth.tsv")?.lines()
+    let truthCount:u64=0
+    for line in probes {if !line.is_empty(){truthCount+=1}}
+    assert truthCount>0
+    let lt=indexFor("leaf")?
+    let ut=indexFor("ngx")?
+    let truth=targets()?
+    let raw=std.bytes.Bytes.new()
+    raw.push_str("trial,index,type,case,doc,pages,ngx_rank,leaf_rank,leaf_right_page,ngx_ns,leaf_ns\n")
+    log("trial,type,engine,n,errors,no_hits,hit1,hit5,page5,p50_ns,p95_ns,both_hit5,paired_p50_ns,paired_p95_ns")?
+    for trial in 1u64..=trials {
+        let a=std.sys.Fs.read_text("evidence/finance-leaf-$trial.tsv")?.lines()
+        let b=std.sys.Fs.read_text("evidence/finance-ngx-$trial.tsv")?.lines()
+        assert a.len()==b.len()
+        for kind in ["question","phrase","number"]{
+            let leaf=Stats{}
+            let ngx=Stats{}
+            let seen=Set.new<str>()
+            for i in 0..a.len(){
+                if a[i].is_empty(){continue}
+                let idx=a[i].split("\t")[0].clone()
+                assert idx==b[i].split("\t")[0]
+                assert seen.insert(idx.clone())
+                let f=probes[n(idx)].split("\t")
+                if f[0]!=kind {continue}
+                let target=truth.get(f[2]) ?? ""
+                assert !target.is_empty()
+                let ra=score(a[i],target,f[3],lt)
+                let rb=score(b[i],target,f[3],ut)
+                let both=ra.rank>0 && rb.rank>0
+                include(mut leaf,ra,both)
+                include(mut ngx,rb,both)
+                raw.push_str("$trial,$idx,$kind,${f[1]},${f[2]},${f[3].replace(",","|")},${rb.rank},${ra.rank},${ra.correctPage},${rb.ns},${ra.ns}\n")
+            }
+            assert seen.len()==truthCount
+            summary(mut leaf,"$trial,$kind,leaf")?
+            summary(mut ngx,"$trial,$kind,ngx")?
+        }
+    }
+    std.sys.write_text("evidence/scores.csv",raw.to_str()?)?
+}
+
+test "map IDs by digest, evaluate both rank and first page, retain empty misses" {
+    let keys=Map.new<str,str>()
+    keys.insert("1","a")
+    keys.insert("2","b")
+    let good=score("42\t234\t200\t1,2\t5,9","b","3,9",keys)
+    assert good.rank==2 && good.correctPage && !good.empty
+    let bad=score("42\t234\t200\t1,2\t5,9","b","5",keys)
+    assert bad.rank==2 && !bad.correctPage
+    let none=score("42\t234\t200\t-\t-","a","1",keys)
+    assert none.empty && none.rank==0 && !none.failed
+    let http=score("42\t234\t400\t-\t-","a","1",keys)
+    assert http.failed && http.rank==0
+    assert percentile([1u64,2u64,3u64],95)==3
+}

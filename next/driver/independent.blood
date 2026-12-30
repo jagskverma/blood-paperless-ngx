@@ -1,0 +1,22 @@
+namespace archivebench
+// Keep the first usable phrase and formatted number per distinct file in the independent sample.
+fn independent() needs {std.sys.Fs} fails {std.sys.IoError,std.Malformed} {
+    let phrases=Set.new<str>()
+    let amounts=Set.new<str>()
+    let out=std.bytes.Bytes.new()
+    for line in std.sys.Fs.read_text(".lab/blind-pages.tsv")?.lines(){
+        if line.is_empty(){continue}
+        let f=line.split("\t")
+        assert f.len()==4
+        let key="${f[0]}\t${f[1]}\t${f[2]}"
+        let text=phrase(f[3])
+        if text.split(" ").len()>=3 && phrases.insert(f[0].clone()){
+            out.push_str("phrase\t$key\t$text\n")
+        }
+        let num=number(f[3])
+        if !num.is_empty() && amounts.insert(f[0].clone()){
+            out.push_str("number\t$key\t$num\n")
+        }
+    }
+    std.sys.write_text(".lab/blind/.lab/probes.tsv",out.to_str()?)?
+}
